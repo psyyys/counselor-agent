@@ -11,10 +11,11 @@ import re
 import sys
 from pathlib import Path
 
-from .config import DATA, INDEX_DIR, KB_RAW, PSYCHEVAL_CBT
+from .config import DATA, INDEX_DIR, KB_RAW, PSYCHEVAL_CBT, load_config
 
 SKILLS_DIR = DATA / "skills"
-from .retrieval import BM25Index
+EXEMPLARS_DIR = DATA / "exemplars"
+from .retrieval import BM25Index, DenseIndex, Embedder, LocalSVDIndex
 
 THINK_FIELDS = ("assessment", "client_state", "skill", "strategy")
 
@@ -53,11 +54,26 @@ def build_exemplars_and_skills(src: Path):
                 parsed = parse_counselor_turn(turn["text"])
                 prev_client = dialogue[i - 1]["text"] if i > 0 else "（会谈开始）"
                 doc = {"case": path.stem, "session": s["session_number"], "turn": i, "stage": stage,
+                       "theory": "CBT", "source": "psycheval",
                        "position": "开场" if i == 0 else ("结束" if i >= len(dialogue) - 2 else "中段"),
                        "client": prev_client, **parsed}
                 exemplars.append(doc)
                 # 来访者的话权重最高（检索时用当前用户消息去匹配），评估句帮助匹配情境
                 ex_texts.append(f"{prev_client} {prev_client} {parsed['assessment']} {parsed['strategy']}")
+    # 可选加载合成 DBT / ACT 示范库（由 build_exemplars.py 生成）
+    for theory in ("dbt", "act"):
+        ep = EXEMPLARS_DIR / f"{theory}.json"
+        if ep.exists():
+            for d in json.loads(ep.read_text(encoding="utf-8")):
+                if not isinstance(d, dict) or not d.get("reply"):
+                    continue
+                d.setdefault("theory", theory.upper())
+                d.setdefault("source", "synthetic")
+                d.setdefault("case", f"{theory}_{d.get('skill', 'syn')}")
+                d.setdefault("session", 1)
+                d.setdefault("position", "中段")
+                exemplars.append(d)
+                ex_texts.append(f"{d.get('client', '')} {d.get('client', '')} {d.get('assessment', '')} {d.get('strategy', '')}")
     skill_list = list(skills.values())
     for sk in skill_list:
         sk["stages"] = sorted(sk["stages"])
@@ -113,8 +129,33 @@ def build_manuals(kb_root: Path, chunk_chars: int = 1500, overlap: int = 200):
     return BM25Index(docs, texts)
 
 
+def _doc_text(name: str, d: dict) -> str:
+    if name == "skills":
+        return f"{d.get('name', '')} {d.get('name', '')} {d.get('description', '')} {d.get('when_to_use', '')} {d.get('trigger', '')}"
+    if name == "exemplars":
+        return f"{d.get('client', '')} {d.get('client', '')} {d.get('assessment', '')} {d.get('strategy', '')}"
+    return str(d.get("text", ""))
+
+
+def rebuild_local_vectors(index_dir: Path):
+    for name in ("skills", "exemplars", "manuals"):
+        bp = index_dir / f"{name}.pkl"
+        if not bp.exists():
+            continue
+        print(f"构建本地语义向量 {name}_svd.pkl ...", flush=True)
+        ix = BM25Index.load(bp)
+        texts = [_doc_text(name, d) for d in ix.docs]
+        svd_ix = LocalSVDIndex.build(ix.docs, texts, n_components=96, max_features=12000)
+        svd_ix.save(index_dir / f"{name}_svd.pkl")
+        print(f"  {name}_svd.pkl 完成（{len(ix.docs)} 条，dim={svd_ix.matrix.shape[1]}）", flush=True)
+
+
 def main():
     INDEX_DIR.mkdir(parents=True, exist_ok=True)
+    if "--rebuild-local-vectors" in sys.argv:
+        rebuild_local_vectors(INDEX_DIR)
+        print("完成。", flush=True)
+        return
     print("建范例库和技能库 ...", flush=True)
     ex, sk, n_cases = build_exemplars_and_skills(PSYCHEVAL_CBT)
     ex.save(INDEX_DIR / "exemplars.pkl")
@@ -126,6 +167,24 @@ def main():
         mn = build_manuals(KB_RAW)
         mn.save(INDEX_DIR / "manuals.pkl")
         print(f"  手册块 {len(mn.docs)} 个", flush=True)
+    if "--with-vectors" in sys.argv:
+        cfg = load_config()
+        model = (cfg.get("embedding_model") or "").strip()
+        if not model:
+            print("未配置 embedding_model，跳过向量索引构建。", flush=True)
+        else:
+            api_key = (cfg.get("embedding_api_key") or "").strip() or cfg["api_key"]
+            base_url = (cfg.get("embedding_base_url") or "").strip() or cfg["base_url"]
+            emb = Embedder(api_key, base_url, model)
+            for name, ix in (("skills", sk), ("exemplars", ex)):
+                print(f"构建 {name}_vec.pkl ...", flush=True)
+                texts = [f"{d.get('name', '')} {d.get('client', '')} {d.get('description', '')} {d.get('when_to_use', '')}"
+                         for d in ix.docs]
+                vecs = emb.embed(texts)
+                DenseIndex(ix.docs, vecs).save(INDEX_DIR / f"{name}_vec.pkl")
+                print(f"  {name}_vec.pkl 完成（{len(vecs)} 条）", flush=True)
+    if "--with-local-vectors" in sys.argv:
+        rebuild_local_vectors(INDEX_DIR)
     print("完成。", flush=True)
 
 

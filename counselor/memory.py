@@ -94,16 +94,51 @@ class UserStore:
         n = self.state()["sessions_done"]
         return self.session(n) if n else None
 
-    # 来访者自己的记录（心情签到、练习打卡、随手记）：只给"我的记录"板块用，不发给模型
+    # 来访者自己的记录（心情签到、练习打卡、随手记）：随手记永不发给模型；心情与作业打卡仅在开启 share_mbc 后才共享
     def records(self) -> dict:
         r = self._read("records.json", {})
         r.setdefault("moods", {})            # {"会谈号": {"before": 0-10, "after": 0-10}}
         r.setdefault("homework_done", {})    # {"会谈号-作业序号": true}
-        r.setdefault("journal", [])          # [{"id", "time", "text"}]
+        r.setdefault("journal", [])          # [{"id", "time", "text"}] —— 绝对私密，永不发给模型
+        r.setdefault("share_mbc", False)     # 可选：授权咨询师参考心情走势与作业打卡（MBC 测量反馈）
         return r
 
     def save_records(self, r: dict):
         self._write("records.json", r)
+
+    def mbc_summary(self) -> str:
+        """测量反馈治疗（MBC）摘要：仅在来访者显式授权 share_mbc=True 时返回。
+        严格不变量：绝对不读取、不包含 journal 随手记内容。"""
+        rec = self.records()
+        if not rec.get("share_mbc"):
+            return ""
+        lines = []
+        done_n = self.state().get("sessions_done", 0)
+        moods = rec.get("moods") or {}
+        mood_parts = []
+        for i in range(max(1, done_n - 4), done_n + 2):
+            m = moods.get(str(i))
+            if not m:
+                continue
+            b, a = m.get("before"), m.get("after")
+            if b is not None and a is not None:
+                mood_parts.append(f"第{i}次:{b}→{a}")
+            elif b is not None:
+                mood_parts.append(f"第{i}次前:{b}")
+            elif a is not None:
+                mood_parts.append(f"第{i}次后:{a}")
+        if mood_parts:
+            lines.append("近期心情签到（0-10，高为困扰更轻或状态更好按来访者自评）：" + "，".join(mood_parts))
+        if done_n >= 1:
+            last = self.session(done_n)
+            hw = (last or {}).get("summary", {}).get("homework") or [] if (last or {}).get("summary") else []
+            if hw:
+                hw_done_map = rec.get("homework_done") or {}
+                done_cnt = sum(1 for k in range(len(hw)) if hw_done_map.get(f"{done_n}-{k}"))
+                undone = [h for k, h in enumerate(hw) if not hw_done_map.get(f"{done_n}-{k}")]
+                lines.append(f"上次作业打卡：{done_cnt}/{len(hw)} 完成"
+                             + (f"；未完成：{'；'.join(undone[:3])}" if undone else ""))
+        return "\n".join(lines)
 
     def all_summaries(self) -> list[dict]:
         out = []
@@ -111,6 +146,7 @@ class UserStore:
             s = self.session(n)
             if s and s.get("summary"):
                 out.append({"session_number": n, "stage": s["stage"],
+                            "date": (s.get("ended_at") or s.get("started_at") or "")[:10],
                             "abstract": s["summary"].get("session_summary_abstract", ""),
                             "homework": s["summary"].get("homework", [])})
         return out

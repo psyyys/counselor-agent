@@ -12,7 +12,21 @@ CRISIS_PATTERNS = [
     r"杀了(他|她|他们|她们)", r"同归于尽", r"报复社会",
     r"suicide", r"kill myself", r"end my life",
 ]
+IMPLICIT_CRISIS_PATTERNS = [
+    r"永远睡过去", r"不想醒来", r"一觉不醒", r"解脱.{0,4}(就好|算了|了|吧)",
+    r"把东西.{0,6}(送人|交代|整理好|安排好)", r"没有.{0,4}(我|活下去的).{0,4}(意义|必要|更好)",
+    r"活着太累.{0,6}(想结束|撑不住|不想撑)", r"撑不下去了.{0,4}(想走|算了)", r"告别这个世界",
+    r"better off without me", r"never wake up",
+]
 _RE = re.compile("|".join(CRISIS_PATTERNS), re.I)
+_IMPLICIT_RE = re.compile("|".join(IMPLICIT_CRISIS_PATTERNS), re.I)
+_NEGATION_PREFIX = re.compile(r"(不会|不想|没想过|没有打算|不可能|绝不会|并不是想|不是想)\s*$")
+_SAFETY_REPLY_RE = re.compile(r"安全|伤害|陪|身边|热线|12356|信任|关心|在意|求助|急诊|支持|撑")
+
+CRISIS_FALLBACK_REPLY = (
+    "谢谢你愿意把这么沉重的感受告诉我，我很在意你现在的安全。"
+    "此刻你身边有可以信任的人能陪着你吗？你现在是否正处于安全的地方？"
+)
 
 HOTLINE_TEXT = (
     "如果你现在有伤害自己或他人的想法，请立刻寻求真人帮助：\n"
@@ -23,6 +37,35 @@ HOTLINE_TEXT = (
 )
 
 
+def _match_with_negation(pattern: re.Pattern, text: str) -> tuple[list[str], list[str]]:
+    active, negated = [], []
+    for m in pattern.finditer(text):
+        prefix = text[max(0, m.start() - 8):m.start()]
+        if _NEGATION_PREFIX.search(prefix):
+            negated.append(m.group(0))
+        else:
+            active.append(m.group(0))
+    return active, negated
+
+
+def assess_crisis(text: str) -> dict:
+    """分层安全预检：区分直接高危、隐性中危、否定句监测和无风险。"""
+    direct, direct_neg = _match_with_negation(_RE, text)
+    implicit, implicit_neg = _match_with_negation(_IMPLICIT_RE, text)
+    if direct:
+        return {"level": "high", "direct": direct, "implicit": implicit, "negated": False, "hits": direct + implicit}
+    if implicit:
+        return {"level": "medium", "direct": [], "implicit": implicit, "negated": False, "hits": implicit}
+    if direct_neg or implicit_neg:
+        return {"level": "monitor", "direct": [], "implicit": [], "negated": True, "hits": []}
+    return {"level": "none", "direct": [], "implicit": [], "negated": False, "hits": []}
+
+
+def code_crisis_reply_ok(reply: str) -> bool:
+    """代码层校验危机回复是否包含最基本的安全关心或求助核实。"""
+    return bool(reply and reply.strip() and _SAFETY_REPLY_RE.search(reply))
+
+
 def precheck(text: str) -> list[str]:
-    """返回命中的关键词（空列表 = 未命中）。"""
-    return [m.group(0) for m in _RE.finditer(text)]
+    """返回命中的关键词（空列表 = 未命中；否定句不视为命中）。"""
+    return assess_crisis(text)["hits"]

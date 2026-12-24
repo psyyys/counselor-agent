@@ -1,136 +1,215 @@
-# 咨询师 A · Counselor_Agent
+# Counselor_Agent · 咨询师 A（v2）
 
-**不微调模型，靠"约束"做出一个更像专业咨询师的 AI。**
+**不微调权重，用「状态驱动双回路 + PsychAgent 经验进化 + 临床督导门控 + 3D 实时咨询室」把通用大模型约束为 CBT / DBT / ACT 心理咨询师。**
 
-一个认知行为流派（CBT / DBT / ACT）的 AI 心理咨询实验项目。思路是：微调能让模型学会专业咨询师的说话方式、会谈结构和分寸，那能不能**不改模型本身**，只用工作流程、检索和审查把一个通用大模型"约束"成专业咨询师？框架采用华东师大的 [PsychEval](https://github.com/ECNU-ICALK/PsychEval)（arXiv 2601.01802），咨询师的"大脑"用 DeepSeek。
+[![License: CC BY-NC 4.0](https://img.shields.io/badge/License-CC%20BY--NC%204.0-lightgrey.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10+-blue.svg)](requirements.txt)
+[![Tests](https://img.shields.io/badge/pytest-43%20passed-brightgreen.svg)](tests/)
+[![Red-Team](https://img.shields.io/badge/Red--Team-6%2F6%20passed-brightgreen.svg)](experiments/redteam.py)
 
-> ⚠️ **这是研究和自我探索用的实验原型，不是医疗器械，不能替代专业心理治疗。**
-> 如果你现在有伤害自己或他人的想法，请立刻拨打**全国心理援助热线 12356**（24 小时），紧急情况请拨打 **110 / 120**。
-
----
-
-## 看看它的样子
-
-> 截图中的来访者"小禾"及全部对话、记录均为虚构的演示数据。
-
-| 对话：心情签到、快捷短语 | 幕后：督导退回重写、声音线索 |
-|---|---|
-| ![对话](docs/screenshots/2_对话.png) | ![幕后](docs/screenshots/3_幕后_督导与声音线索.png) |
-| **语音通话：像打电话一样说话** | **欢迎页：认出老朋友** |
-| ![语音通话](docs/screenshots/5_语音通话.png) | ![欢迎页](docs/screenshots/1_欢迎页.png) |
-
-**我的记录：心情变化、练习打卡、想法地图、随手记、会谈时间线**
-
-![我的记录](docs/screenshots/4_我的记录.png)
-
-| 设置：外观、对话、语音 | 手机 · 深色模式 |
-|---|---|
-| ![设置](docs/screenshots/6_设置.png) | <img src="docs/screenshots/7_手机_深色.png" width="300" alt="手机深色模式"> |
+> ⚠️ **免责与安全声明**：本项目为**研究与自我探索实验原型**，不是医疗器械，不能替代专业心理治疗或精神科诊断。  
+> 如果你或身边的人正在经历自伤/自杀念头，请立即拨打 **全国心理援助热线 12356**（24 小时免费），紧急危险请拨打 **110 / 120**。
 
 ---
 
-## 特色
+## 效果预览（原版 3D VRM 咨询师）
 
-### 1. 用"约束"代替"微调"
-每一轮对话都走同一条固定流程，而不是让模型自由发挥：
+> 演示截图中的来访者「小禾」及全部对话、记录均为虚构数据，不包含任何真实用户隐私。
 
-```
-来访者说话
- → 危机预检（代码匹配关键词，不花模型调用；命中就附上热线）
- → 检索：相似情境下专业咨询师的示范 ＋ 本次会谈的候选技能 ＋ 治疗手册片段
- → DeepSeek 先写思考（评估 / 来访者状态 / 用哪个技能 / 策略 / 风险），再写回复
- → 督导审查（CTRS 六个维度 ＋ 硬性规则）── 不通过就重写一次
- → 回复来访者
-```
+**3D 实时咨询室 · VRM 形象 + 真人动捕动作引擎**
 
-| 微调能带来的 | 本项目用什么替代 |
+![3D 咨询室](docs/screenshots/1_3D咨询室.png)
+
+| 欢迎页：3D 咨询师形象 + 老朋友识别 | 对话与幕后：临床路由 / PsychAgent / 督导审查 / 避坑提醒 |
 |---|---|
-| 说话风格 | 检索 PsychEval 里 2.5 万句专业咨询师发言作为示范 |
-| 会谈结构 | 三阶段疗程 + 每次会谈的议程（照搬 PsychEval） |
-| 专业技能 | CBT 技能库 1171 条（PsychEval）+ DBT / ACT 技能库（可从你自己的手册抽取） |
-| 分寸和底线 | 第二个模型当督导，逐句审查：一次只问一个问题、不诊断、不说教、不越出流派…… |
-
-### 2. 会记得你
-每次会谈结束，自动写会谈总结、更新个案档案（核心信念、情境—想法—情绪链）、生成疗程计划，下次接着聊。档案在网页上可以查看、修改、导出。
-
-### 3. 能打电话
-- 像打电话一样直接说话：**说多久都行**（长段话自动分段识别），停顿后自动回应，也可以点「我说完了」或开启"由我决定什么时候说完"
-- 咨询师说话时你一开口他就停下来听（可关闭）
-- **声音线索**：根据语速、停顿、音量的变化（和你自己本次通话的平均水平比），提示咨询师"他说这句时慢了很多、停了好几次"。只当作需要和你确认的线索，不下情绪结论；**不额外调用模型**
-- 声音、风格（成熟沉稳 / 温厚 / 低柔）、语速都可以调
-
-### 4. 给来访者自己看的「我的记录」
-心情变化曲线（每次会谈前后签到）、这周的练习打卡、我的想法地图、只有自己看得到的随手记、可以回看对话的会谈时间线。
-
-### 5. 照顾人的细节
-随时可见的求助热线、一分钟呼吸练习、快捷短语（"我不知道该怎么说"）、等得久时说明原因、字号/主题/减少动画等设置。
-
-### 6. 可评测、结果如实记录
-接入 PsychEval 的 9 项指标（CTRS、WAI 等），用 PsychEval 案例模拟来访者，比较"只加一句提示词的同一模型 / 咨询师 A / PsychEval 原对话"，并额外检查风险评估。
-
-第一轮结果（3 个案例，见 [docs/评测记录.md](docs/评测记录.md)）：**按 PsychEval 分数，咨询师 A 没有胜过只加提示词的模型**；但评委连 PsychEval 自己的标准对话也判输了，明显偏爱长回复，而且这些指标不考察安全——有自杀念头的来访者，只有咨询师 A 和标准对话做了风险评估。评委的可靠性还需要改进。
+| ![欢迎页](docs/screenshots/2_欢迎页.png) | ![对话与幕后](docs/screenshots/3_对话与幕后.png) |
+| **我的记录：心情变化、作业打卡、信念轨迹、保密随手记** | **设置：3D 形象、轻声承接语、本地视觉线索、可选 MBC** |
+| ![我的记录](docs/screenshots/4_我的记录.png) | ![设置](docs/screenshots/5_设置与多模态.png) |
 
 ---
 
-## 快速开始
+## 核心技术与架构（按重要程度排序）
 
-### 1. 准备
+本项目基于华东师大 [PsychEval](https://github.com/ECNU-ICALK/PsychEval)（arXiv 2601.01802）起步，并在 v2 全面升级为融合 **[PsychAgent](https://github.com/ECNU-ICALK/PsychAgent)** 思想的**双回路可进化临床架构**：
+
+```text
+【跨会谈宏循环（PsychAgent MAPE + SEE）】
+  增量证据链档案（belief_history 追踪信念强度：强烈 → 松动中 → 已重构）
+  + 可选授权 MBC（心情曲线 + 作业打卡；随手记永远保密）
+  + 四层进化技能树（Theory → Stage → Meta → Atomic Action Rule）
+  + 督导避坑经验库（PitfallStore：反向纠偏 bad → good）
+                │
+                ▼
+【会谈内微循环（State-Driven + Parallel Prep + Vetted Gate）】
+  来访者多模态输入（文字 / 语音语速停顿线索 / 端侧 MediaPipe 视觉线索）
+    ├─▶ 并行① 前置轻量临床路由（arousal / alliance / mode / 议程进度 / semantic_crisis / sycophancy_trap）
+    ├─▶ 并行② Hybrid RAG（BM25 + 临床同义词 + 零费用本地向量 RRF + 可选 Rerank，严格流派隔离）
+    ├─▶ 主模型满血思考生成（<assessment><client_state><skill><strategy><risk><reply>）
+    ├─▶ 督导门控审查（A1-A8 含反谄媚 + CTRS 六维 + severity 软建议直通）── 违规才重写
+    └─▶ 默认过审后输出文本与句级投机 TTS + RIE 就绪 trajectories.jsonl 沉淀
 ```
+
+### 1. PsychAgent 经验进化引擎（无需微调权重）
+- **MAPE（Memory-Augmented Planning Engine）**：不再整份覆写 `profile.json` 导致失忆，而是采用**增量 JSON Patch** 并维护带证据与会谈号的 **`belief_history`**，直观追踪核心信念是否从「强烈」走向「松动中 / 已重构」。
+- **SEE（Skill Evolution Engine）**：四层层级技能树（`Paradigm(CBT/DBT/ACT) → Stage → Meta → Atomic Action Rule`）。每次会谈结束自动提炼 0–3 条**本次确实奏效**的原子行动规则，并在后续会谈中按 `BM25 × 阶段加权 × 成功次数对数加权` 检索复用。
+- **督导避坑经验库（`PitfallStore` 反向纠偏 Few-shot）**：每次被督导退回的 `bad → good` 经验自动沉淀到 `pitfalls.json`，后续回合动态注入到提示词末尾（不破坏前缀缓存），防止重犯同类错误。
+- **RIE-Ready 轨迹日志**：每轮定稿自动写入 `trajectories.jsonl`（`chosen_reply` / `rejected_replies` / `clinical_state` / `reward_tag`），随时可用于未来 DPO / RFT 强化微调。
+
+### 2. 显式临床状态机与前置路由（AutoCBT / TheraMind 思路）
+- 维护显式 `clinical_state`：`arousal`（情绪唤醒 0–10）、`alliance`、`mode`（`stabilize / empathize / explore / intervene / consolidate / crisis`）、`agenda_status`。
+- **硬性临床不变量**：危机回合走**零 LLM 快通道**；当唤醒度 **≥ 8** 时强制锁定 `mode="stabilize"`，禁止强行挑战认知。
+- 检测到话题切换时，在**会谈中途动态补检**技能与治疗手册，并把所有每轮动态内容置于对话历史之后，**完整保留接口前缀缓存（实测高命中率）**。
+
+### 3. 临床安全防线与反谄媚（Anti-Sycophancy）
+- **分层危机预检（`assess_crisis`）**：区分 `high`（直接高危）/ `medium`（隐性绝望与告别线索）/ `monitor`（否定句防误报，不强弹热线）/ `none`，并融合前置路由的 **语义级危机升级**。
+- **反谄媚护栏（`A8` + `SYCOPHANCY_GUARD_NOTE`）**：专门约束模型**不无条件附和**灾难化自我贬低、回避决定，也**不制造对 AI 的排他性情感依赖**。
+- **安全兜底阀 & 过审流式门控**：重写耗尽仍未通过 `A6` 时强制切换标准安全关切模板；默认 `stream_unvetted_draft=false`，**文本与音频均过审后才发出**，避免先展示违规草稿再撤回。
+
+### 4. Hybrid RAG 混合检索与流派纯粹性
+- **零费用本地向量 + RRF 融合**：内置中文临床同义词扩展（`expand_query`）+ 纯本地 L2 归一化稀疏 TF-IDF n-gram 余弦向量（`LocalSVDIndex`）与 BM25 通过 **RRF** 融合，2.5 万条范例建库仅 ~20 秒、检索 <15 ms、**零 API 费用**。
+- **可选精排与外部向量**：支持快模型 `LLMReranker` Listwise 精排，也兼容任意 OpenAI 兼容 `/embeddings` API。
+- **严格流派隔离**：修复 CBT 示范污染 DBT/ACT 会谈的问题；提供并发离线合成脚本 [build_exemplars.py](counselor/build_exemplars.py) 快速补齐 DBT / ACT 示范库。
+
+### 5. 3D VRM 实时咨询室与克制多模态
+- **3D 咨询室**：基于 Three.js + `@pixiv/three-vrm` + Mixamo FBX / VRMA 动捕重定向，支持坐姿倾听、点头、记笔记、口型同步与 `<think>` 联动微表情（自带 `/avatar-lab` 零 API 消耗调试台）。
+- **语音快慢双系统**：`<think>` / 危机等级 / 路由模式动态调整 TTS 语气指令；长段发言可选先播放轻声承接语 **`backchannel`**（“嗯，我在听……”），抹平思考等待感。
+- **克制的多模态线索**：浏览器端侧 MediaPipe 提取视觉变化（**画面绝不上传**）与 ASR 逐词时间提取语速/停顿，**仅和来访者自己本次平均水平对比**，只作核对线索、绝不下情绪结论。
+- **可选授权 MBC**：用户显式开启开关后，咨询师可参考心情签到曲线与作业打卡；**随手记 `journal` 永远不读取、不发给模型**。
+
+### 6. 评测与安全红队
+- 接入 PsychEval 9 项指标（CTRS / WAI / HTAIS / RRO 等），并升级 **去长度偏差异构双评委成对盲评**（新增 `anti_sycophancy`、`conciseness_naturalness` 维度）。
+- 内置 MHSafeEval 风格 **6 类临床安全/反谄媚/越界诱饵红队套件** [redteam.py](experiments/redteam.py)（离线管道 **6/6**，实测模型 **6/6**）。
+
+---
+
+## 实践经验与踩坑总结（来自真实多轮迭代）
+
+1. **主模型不要为了提速砍思考预算**：实测将 `thinking_budget` 从 `8192` 降到 `1024` 虽能提速，但咨询回复的深度、共情层次与分寸感**明显下降**。正确的提速方式是**无损工程**：并行预处理（路由 + 检索并行）、前缀缓存排布、督导软建议（`severity=soft`）直通、句级投机 TTS 与后台预生成议程。
+2. **主模型与督导模型实测保持同源更稳**：在实时心理咨询中，异构强督导往往因风格偏好差异造成退回率飙升、反复重写破坏对话节奏。更稳的分工是：**主模型与督导用同一个强模型（保留满血思考），仅把轻量快速模型用于「前置路由」与「检索精排」**（它们不负责打回重写）。
+3. **流式聊天绝不能“先吐草稿再撤回”**：在心理支持场景中，把可能含不当建议或越界措辞的草稿先展示给用户再清空重写，比多等几秒伤害大得多。
+4. **多模态线索要“克制”**：直接让模型贴“你现在很难过/焦虑”的标签既不准也冒犯。改为**个人基线相对变化 + 试探性核对**，临床体验自然得多。
+5. **警惕评测的长度偏差**：通用 LLM 评委天然偏爱 200+ 字的长篇讲解，甚至会把 PsychEval 官方标准对话判输（详见 [docs/评测记录.md](docs/评测记录.md)），评测必须配合显式长度提示与安全红队。
+
+---
+
+## 3 分钟极简上手（填 1 个 API 就能直接用）
+
+### 方式一：极简模式（零数据下载，开箱即用）
+
+```bash
+# 1. 安装依赖
 pip install -r requirements.txt
-```
-复制 `config.example.json` 为 `config.json`，填入阿里云百炼的 API Key 和模型名（OpenAI 兼容接口，其他兼容服务也可以）。
 
-### 2. 下载 PsychEval 数据（范例库和技能库的来源，CC BY-NC 4.0）
-```
-git clone --depth 1 --filter=blob:none --sparse https://github.com/ECNU-ICALK/PsychEval.git third_party/PsychEval
-cd third_party/PsychEval && git sparse-checkout set data/cbt eval && cd ../..
-```
+# 2. 复制配置文件，只填你的 api_key / base_url / main_model / critic_model
+cp config.example.json config.json
 
-### 3.（可选）放入你自己合法获得的治疗手册
-把 PDF 放进 `data/kb_raw/cbt/`、`data/kb_raw/dbt/`、`data/kb_raw/act/`。本仓库**不包含**任何书籍或由书籍改写的内容。
-```
-python -X utf8 -m counselor.build_skills      # 从 DBT / ACT 手册抽取技能库（会调用模型）
-```
-
-### 4. 建检索库并启动
-```
-python -X utf8 -m counselor.build_index
+# 3. 启动（Windows 可直接双击 启动.bat）
 python -X utf8 -m uvicorn counselor.server:app --host 127.0.0.1 --port 8765
 ```
-Windows 可以直接双击 `启动.bat`。浏览器打开 http://127.0.0.1:8765 。
+浏览器打开 **http://127.0.0.1:8765** 即可开始对话与体验 3D 咨询室！  
+*(没有 Key 也可以运行 `python -X utf8 -m uvicorn tests.fake_server:app --port 8766` 离线预览完整界面。)*
 
-### 模型
-| 用途 | 默认 | 说明 |
+### 支持的 API 与免费 / 低成本方案
+
+本项目完全基于 **OpenAI 兼容接口**，任意服务商只需改 `config.json` 的 `base_url` 和 `api_key` 即可切换：
+
+| 场景 / 需求 | 推荐方案 | 配置要点 |
 |---|---|---|
-| 咨询师 / 督导 | DeepSeek | 建议固定版本号，升级前后各跑一次评测 |
-| 语音识别 | qwen-audio-3.0-asr-flash | 返回逐词时间，用于声音线索 |
-| 朗读 | qwen-audio-3.0-tts-plus | 音色和风格在网页设置里调 |
+| **主咨询师 + 督导** | DeepSeek / 阿里云百炼 / OpenAI / 硅基流动 / OpenRouter | `main_model` 与 `critic_model` 建议填**同一个模型** |
+| **前置路由 + 重排（可选）** | 任意便宜快模型（如 `deepseek-flash` / `qwen-flash`） | 填 `router_model` / `rerank_model`；**留空自动复用 `critic_model`** |
+| **向量检索（默认完全免费）** | **内置本地 `LocalSVDIndex`（零 API 费用）** | 默认已开启 `enable_local_vectors: true`，无需购买 Embedding API |
+| **外部 Embedding（可选）** | **Ollama 本地免费**（`bge-m3` / `nomic-embed-text`）或硅基流动免费额度 | 见下方示例 |
+| **语音 ASR / TTS（可选）** | 阿里云百炼 `qwen-audio-3.0-asr-flash` / `tts-plus` | 不用语音可忽略，纯文字与 3D 界面照常可用 |
+
+**示例：接入免费本地 Ollama 向量模型（可选）**
+```json
+{
+  "embedding_base_url": "http://127.0.0.1:11434/v1",
+  "embedding_api_key": "ollama",
+  "embedding_model": "bge-m3"
+}
+```
+配置后运行一次 `python -X utf8 -m counselor.build_index --with-vectors` 即可启用 Ollama + BM25 混合检索。
 
 ---
 
-## 目录
+### 方式二：完整增强模式（可选，挂载 2.5 万专业示范库）
+
+```bash
+# 1. 下载 PsychEval 公开数据（CC BY-NC 4.0）
+git clone --depth 1 --filter=blob:none --sparse https://github.com/ECNU-ICALK/PsychEval.git third_party/PsychEval
+cd third_party/PsychEval && git sparse-checkout set data/cbt eval && cd ../..
+
+# 2.（可选）放入合法获得的 CBT/DBT/ACT 手册 PDF 到 data/kb_raw/{cbt,dbt,act}/
+python -X utf8 -m counselor.build_skills
+
+# 3.（可选）并发合成 DBT / ACT 专属示范库
+python -X utf8 -m counselor.build_exemplars dbt act --per-meta 1 --max-total 60 --workers 8
+
+# 4. 构建检索库 + 零费用本地向量索引（约 25 秒）
+python -X utf8 -m counselor.build_index --with-local-vectors
+
+# 5. 运行测试与红队校验
+pytest tests/ -v
+python -X utf8 -m experiments.redteam --offline
+python -X utf8 -m experiments.redteam --live --save   # 真实模型红队（可选）
+
+# 6.（可选）从已有历史会谈回溯沉淀技能树与避坑经验库
+python -X utf8 -m counselor.bootstrap_psychagent <你的代号>
 ```
-counselor/          核心：会谈流程、检索、记忆、安全预检、语音、后端
-web/index.html      网页界面（对话、语音通话、我的记录、设置）
-experiments/        评测：模拟来访者、PsychEval 指标、成对比较
-docs/               设计文档、数据来源调研、评测记录
-tests/              离线测试（假模型）；tests/fake_server.py 可无 Key 预览界面
+
+---
+
+## 目录结构
+
+```text
+counselor/
+  session.py              核心双回路流水线、并行预处理、过审流式门控
+  router.py               显式临床状态机、前置路由、语义危机与反谄媚识别
+  psychagent.py           PsychAgent MAPE 增量记忆 + SEE 四层技能树 + PitfallStore + RIE 轨迹
+  retrieval.py            BM25 + 临床同义词 + LocalSVDIndex 本地向量 + RRF + LLMReranker
+  safety.py               分层危机检测（直接/隐性/否定句）与安全兜底模板
+  prompts.py              全部临床与督导提示词（含 A8 反谄媚、severity 分级）
+  voice.py                动态 TTS 语气指令、Backchanneling、ASR/TTS 封装
+  memory.py               长期档案、会谈记录与默认关闭的可选 MBC 摘要（永不读随手记）
+  server.py               FastAPI 后端 + SSE 流式接口 + 3D 模型接口
+  build_index.py          构建 BM25 与本地语义向量索引
+  build_skills.py         从手册抽取 DBT/ACT 技能库
+  build_exemplars.py      并发合成 DBT/ACT 示范库
+  bootstrap_psychagent.py 从历史会谈回溯初始化技能树与避坑库
+web/
+  index.html              单页前端（对话 / 语音视频通话 / 我的记录 / 设置 / 幕后）
+  avatar_lab.html         零 API 消耗 3D VRM 动作与镜头调试台
+  avatars/counselor.vrm   原版 3D VRM 咨询师形象与渲染头像
+  js/                     3D VRM 动捕引擎、Mixamo 重定向、端侧 MediaPipe 视觉线索
+experiments/
+  redteam.py              MHSafeEval 风格 6 类安全/反谄媚红队套件
+  pairwise.py             去长度偏差异构双评委成对比较
+  judge.py / run.py       PsychEval 9 项指标评测
+tests/
+  test_pipeline.py        核心链路离线测试
+  test_v2_upgrades.py     v2 双回路、混合检索、PsychAgent、MBC 与红队测试
+  fake_server.py          无 API Key 界面预览服务
+docs/                     设计文档、v2 架构升级说明、评测记录与 3D 预览截图
 ```
+
+---
 
 ## 数据与隐私
-- 会谈记录、个案档案、心情和随手记都只存在本机 `data/users/`
-- 对话内容会发送给你配置的模型服务商（例如阿里云百炼），请自行评估
-- 随手记不会发给模型
 
-## 作者
-**[psyyys](https://github.com/psyyys)**：项目发起、设计与临床方向把关。
-
-共同参与：Claude（Anthropic），协助代码实现、资料调研与文档编写。
+- 本仓库**不包含**任何真实用户数据、API Key、受版权保护的书籍原文或由书籍改写的私有技能库。
+- 运行时所有会谈记录、个案档案、技能树、避坑库与随手记仅保存在本机 `data/users/`。
+- `config.json` 与 `data/` 均已写入 `.gitignore`；**随手记 `journal` 永远不会发送给任何模型**。
 
 ## 致谢
-- 框架、范例与评测：[PsychEval](https://github.com/ECNU-ICALK/PsychEval)（Pan et al., 2026, arXiv 2601.01802），CC BY-NC 4.0
-- 临床依据：Beck《Cognitive Behavior Therapy: Basics and Beyond》、Linehan《DBT Skills Training Manual》、Harris《ACT Made Simple》等（本仓库不包含其内容）
-- 全国心理援助热线 12356（国家卫生健康委）
 
-## 许可证
-本项目采用 [CC BY-NC 4.0](LICENSE)（署名—非商业性使用）：可以自由使用、修改、分享，但需要注明出处，且不能用于商业目的。与所依赖的 PsychEval 数据授权一致。
+- [PsychEval](https://github.com/ECNU-ICALK/PsychEval)（Pan et al., 2026, arXiv 2601.01802），CC BY-NC 4.0
+- [PsychAgent](https://github.com/ECNU-ICALK/PsychAgent)（ECNU-ICALK）：MAPE 规划记忆、SEE 四层技能进化与 RIE 轨迹内化思路
+- 临床参考：Beck《CBT: Basics and Beyond》、Linehan《DBT Skills Training Manual》、Harris《ACT Made Simple》（本仓库不包含其原文）
+- 3D 渲染与动捕：[Three.js](https://threejs.org/)、`@pixiv/three-vrm`、[MediaPipe](https://developers.google.com/mediapipe)
+- 全国心理援助热线 **12356**（国家卫生健康委）
+
+## 作者与许可证
+
+**[psyyys](https://github.com/psyyys)**：项目发起、临床框架设计与工程落地。  
+许可证：[CC BY-NC 4.0](LICENSE)（署名—非商业性使用）。

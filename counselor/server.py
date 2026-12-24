@@ -1,17 +1,34 @@
 """本地网页后端：python -m uvicorn counselor.server:app --port 8765"""
 import json
+import os
+import tempfile
+import time
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from .config import USERS_DIR, WEB_DIR, load_config
 from .llm import LLM
 from .memory import STAGES, UserStore, _safe_name
+from .psychagent import PitfallStore, SkillTreeStore
 from .session import Counselor, Indexes
+from .timing import log_event
 
 app = FastAPI(title="咨询师 A")
 _counselor: Counselor | None = None
 _voice = None
+
+
+@app.middleware("http")
+async def _timing(request: Request, call_next):
+    """每个 POST /api/* 记端到端耗时（含模型调用），控制台 + data/timing.log。"""
+    t0 = time.perf_counter()
+    resp = await call_next(request)
+    # /stream 端点在生成器结束时自己记完整耗时（中间件只能量到响应头返回）
+    if request.method == "POST" and request.url.path.startswith("/api/") and not request.url.path.endswith("/stream"):
+        log_event("http", path=request.url.path, status=resp.status_code,
+                  ms=round((time.perf_counter() - t0) * 1000))
+    return resp
 
 
 def voice():
@@ -33,7 +50,7 @@ def counselor() -> Counselor:
             llm = LLM(cfg)
         except RuntimeError as e:
             raise HTTPException(400, str(e))
-        _counselor = Counselor(llm, cfg, Indexes())
+        _counselor = Counselor(llm, cfg, Indexes(cfg=cfg, llm=llm))
     return _counselor
 
 
@@ -45,6 +62,7 @@ class TurnReq(BaseModel):
     user: str
     text: str
     voice_cues: dict | None = None    # 语音通话时浏览器算出的声音线索：{"summary": str, "metrics": {...}}
+    visual_cues: dict | None = None   # 视频通话时浏览器端侧算出的视觉线索：{"summary": str, "metrics": {...}}
 
 
 class ProfileReq(BaseModel):
@@ -73,12 +91,90 @@ def index():
     return FileResponse(WEB_DIR / "index.html")
 
 
+@app.get("/avatar-lab")
+def avatar_lab():
+    return FileResponse(WEB_DIR / "avatar_lab.html")
+
+
+@app.get("/voice_samples/{name}")
+def voice_sample(name: str):
+    root = (WEB_DIR / "voice_samples").resolve()
+    p = (root / name).resolve()
+    if p.parent != root or not p.is_file():
+        raise HTTPException(404, "没有这个文件")
+    return FileResponse(p, media_type="audio/mpeg")
+
+
+_VENDOR_MIME = {
+    ".js": "application/javascript",
+    ".mjs": "application/javascript",
+    ".wasm": "application/wasm",
+    ".task": "application/octet-stream",
+    ".fbx": "application/octet-stream",
+    ".vrma": "application/octet-stream",
+    ".json": "application/json",
+}
+
+
 @app.get("/avatars/{name}")
 def avatar(name: str):
     p = (WEB_DIR / "avatars" / name).resolve()
     if p.parent != (WEB_DIR / "avatars").resolve() or not p.is_file():
         raise HTTPException(404, "没有这个文件")
+    if p.suffix.lower() == ".vrm":
+        return FileResponse(p, media_type="application/octet-stream", headers={"Cache-Control": "no-cache"})
     return FileResponse(p)
+
+
+@app.get("/js/{name}")
+def web_js(name: str):
+    root = (WEB_DIR / "js").resolve()
+    p = (root / name).resolve()
+    if p.parent != root or not p.is_file():
+        raise HTTPException(404, "没有这个文件")
+    return FileResponse(p, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/vendor/{subpath:path}")
+def web_vendor(subpath: str):
+    root = (WEB_DIR / "vendor").resolve()
+    p = (root / subpath).resolve()
+    if not p.is_relative_to(root) or not p.is_file():
+        raise HTTPException(404, "没有这个文件")
+    mt = _VENDOR_MIME.get(p.suffix.lower())
+    return FileResponse(p, media_type=mt) if mt else FileResponse(p)
+
+
+@app.get("/api/avatar/status")
+def avatar_status():
+    vrm = WEB_DIR / "avatars" / "counselor.vrm"
+    return {
+        "has_vrm": vrm.is_file(),
+        "vrm_url": "/avatars/counselor.vrm",
+        "vrm_mtime": int(vrm.stat().st_mtime) if vrm.is_file() else None,
+        "has_three": (WEB_DIR / "vendor" / "three" / "three-vrm.module.min.js").is_file(),
+        "has_mediapipe": (WEB_DIR / "vendor" / "mediapipe" / "face_landmarker.task").is_file(),
+    }
+
+
+@app.post("/api/avatar/vrm")
+async def upload_vrm(request: Request):
+    data = await request.body()
+    if not (1024 <= len(data) <= 100 * 1024 * 1024) or data[:4] != b"glTF":
+        raise HTTPException(400, "无效的 .vrm 模型文件")
+    avatars_dir = WEB_DIR / "avatars"
+    avatars_dir.mkdir(parents=True, exist_ok=True)
+    target = avatars_dir / "counselor.vrm"
+    fd, tmp = tempfile.mkstemp(prefix=".vrm_", suffix=".tmp", dir=avatars_dir)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(tmp, target)
+    except Exception:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+    return {"ok": True, "size": len(data)}
 
 
 @app.post("/api/start")
@@ -90,12 +186,71 @@ def start(req: UserReq):
 def turn(req: TurnReq):
     if not req.text.strip():
         raise HTTPException(400, "消息不能为空")
-    return _call(counselor().turn, req.user, req.text, "", req.voice_cues)
+    return _call(counselor().turn, req.user, req.text, "", req.voice_cues, req.visual_cues)
+
+
+# ---------- 流式版本（打字聊天 / 语音通话） ----------
+class TurnStreamReq(BaseModel):
+    user: str
+    text: str
+    voice_cues: dict | None = None
+    visual_cues: dict | None = None
+    want_audio: bool = True         # 打字且没开自动朗读时传 false，省掉 TTS
+    voice: str | None = None
+    speed: str | None = None
+    style: str | None = None
+
+
+class StartStreamReq(BaseModel):
+    user: str
+    want_audio: bool = True
+    voice: str | None = None
+    speed: str | None = None
+    style: str | None = None
+
+
+def _sse(gen, path: str):
+    """把事件字典包成 SSE。流中途出错没法再改状态码，发 error 事件由前端提示。"""
+    def wrap():
+        t0 = time.perf_counter()
+        try:
+            for ev in gen:
+                yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+        except Exception as e:
+            yield f"data: {json.dumps({'type': 'error', 'message': f'{type(e).__name__}: {e}'}, ensure_ascii=False)}\n\n"
+        log_event("http", path=path, status=200, ms=round((time.perf_counter() - t0) * 1000), stream=True)
+    return StreamingResponse(wrap(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/turn/stream")
+def turn_stream(req: TurnStreamReq):
+    if not req.text.strip():
+        raise HTTPException(400, "消息不能为空")
+    c = counselor()
+    v = voice() if req.want_audio else None
+    opts = {"voice": req.voice, "speed": req.speed, "style": req.style}
+    return _sse(c.turn_stream(req.user, req.text, "", req.voice_cues, req.visual_cues,
+                              voice=v, tts_opts=opts, want_audio=req.want_audio), "/api/turn/stream")
+
+
+@app.post("/api/start/stream")
+def start_stream(req: StartStreamReq):
+    c = counselor()
+    v = voice() if req.want_audio else None
+    opts = {"voice": req.voice, "speed": req.speed, "style": req.style}
+    return _sse(c.start_stream(req.user, voice=v, tts_opts=opts, want_audio=req.want_audio), "/api/start/stream")
 
 
 @app.post("/api/end")
 def end(req: UserReq):
     return _call(counselor().end, req.user)
+
+
+@app.post("/api/pregen")
+def pregen(req: UserReq):
+    """结束会谈后前端后台调用：预生成下次议程，不阻塞小结展示。"""
+    return _call(counselor().pregen_next, req.user)
 
 
 @app.get("/api/memory/{user}")
@@ -104,7 +259,13 @@ def memory(user: str):
     state = store.state()
     sessions = [store.session(i) for i in range(1, state["sessions_done"] + 1)]
     active = store.session(state["active_session"]) if state["active_session"] else None
+    tree_store = SkillTreeStore(store.dir)
+    pit_store = PitfallStore(store.dir)
     return {"state": state, "stage": STAGES[state["stage_index"]], "profile": store.profile(), "plan": store.plan(),
+            "evolved_skills_tree": tree_store.as_hierarchy(),
+            "evolved_skills_count": len(tree_store.load()),
+            "pitfalls": pit_store.load(),
+            "pitfalls_count": len(pit_store.load()),
             "sessions": [{"session_number": s["session_number"], "stage": s["stage"],
                           "theory": s["agenda"].get("theory_select"), "title": s["agenda"].get("stage_title"),
                           "summary": s.get("summary")} for s in sessions if s],
@@ -195,6 +356,20 @@ class JournalReq(BaseModel):
     id: str | None = None       # 删除时用
 
 
+class MBCReq(BaseModel):
+    user: str
+    enabled: bool
+
+
+@app.post("/api/records/mbc-consent")
+def save_mbc_consent(req: MBCReq):
+    store = UserStore(req.user)
+    rec = store.records()
+    rec["share_mbc"] = bool(req.enabled)
+    store.save_records(rec)
+    return {"ok": True, "share_mbc": rec["share_mbc"]}
+
+
 @app.get("/api/records/{user}")
 def records(user: str):
     store = UserStore(user)
@@ -209,6 +384,7 @@ def records(user: str):
         hw = summ.get("homework") or []
         sessions.append({
             "session_number": i, "status": s.get("status"), "started_at": s.get("started_at"), "ended_at": s.get("ended_at"),
+            "duration_minutes": s.get("duration_minutes"),
             "stage": s.get("stage"), "theory": s["agenda"].get("theory_select"), "title": s["agenda"].get("stage_title"),
             "abstract": summ.get("session_summary_abstract"), "turns": sum(1 for t in s["transcript"] if t["role"] == "client"),
             "homework": [{"text": h, "done": bool(rec["homework_done"].get(f"{i}-{k}"))} for k, h in enumerate(hw)],
@@ -218,7 +394,7 @@ def records(user: str):
             "active_session": st["active_session"], "plan": store.plan(),
             "profile": {"main_problem": prof.get("main_problem"), "core_demands": prof.get("core_demands"),
                         "core_beliefs": prof.get("core_beliefs", []), "special_situations": prof.get("special_situations", [])},
-            "sessions": sessions, "journal": rec["journal"]}
+            "sessions": sessions, "journal": rec["journal"], "share_mbc": bool(rec.get("share_mbc", False))}
 
 
 @app.post("/api/records/mood")
@@ -276,6 +452,8 @@ def export(user: str):
     st = store.state()
     n = st["active_session"] or st["sessions_done"]
     data = {"user": user, "state": st, "profile": store.profile(), "plan": store.plan(),
+            "evolved_skills": SkillTreeStore(store.dir).load(),
+            "pitfalls": PitfallStore(store.dir).load(),
             "sessions": [store.session(i) for i in range(1, n + 1)], "my_records": store.records()}
     return Response(json.dumps(data, ensure_ascii=False, indent=1), media_type="application/json",
                     headers={"Content-Disposition": "attachment; filename*=UTF-8''counselor_export.json"})

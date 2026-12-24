@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>咨询师 A</title>
 <link rel="icon" href="/avatars/counselor-64.png">
+<script type="importmap">
+{ "imports": {
+  "three": "/vendor/three/build/three.module.js",
+  "three/addons/": "/vendor/three/examples/jsm/",
+  "@pixiv/three-vrm": "/vendor/three/three-vrm.module.min.js",
+  "@pixiv/three-vrm-animation": "/vendor/three/three-vrm-animation.module.min.js"
+} }
+</script>
+<script type="module" src="/js/avatar3d.js"></script>
+<script type="module" src="/js/vision_cues.js"></script>
 <style>
 /* ---------- 主题 ---------- */
 :root {
@@ -76,9 +86,32 @@ svg.i { width: 18px; height: 18px; flex: none; }
   background: linear-gradient(140deg, var(--accent2), var(--accent)); box-shadow: var(--shadow-sm); }
 .avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
 
-/* ---------- 聊天 ---------- */
+/* ---------- 聊天与 3D 咨询室 ---------- */
 main { flex: 1; display: flex; min-height: 0; }
-#chat { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#chat { flex: 1; display: flex; flex-direction: row; min-width: 0; min-height: 0; position: relative; }
+#chatPane { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#stagePane { position: relative; flex: 1.05; min-width: 300px; min-height: 0; overflow: hidden;
+  background: radial-gradient(760px 520px at 50% 24%, #fbf6ee 0%, #efe4d2 56%, #e1d2bc 100%);
+  border-right: 1px solid var(--line); }
+:root[data-theme="dark"] #stagePane { background: radial-gradient(760px 520px at 50% 24%, #2d2822 0%, #221e19 60%, #1a1714 100%); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #stagePane { background: radial-gradient(760px 520px at 50% 24%, #2d2822 0%, #221e19 60%, #1a1714 100%); } }
+#stagePane[hidden] { display: none; }
+#chat.call-full #chatPane { display: none; }
+#chat.call-full #stagePane { display: block; flex: 1; border-right: 0; }
+#stageState { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 2;
+  background: var(--glass); backdrop-filter: blur(10px); border: 1px solid var(--line);
+  border-radius: 99px; padding: 4px 14px; font-size: .8rem; color: var(--muted); pointer-events: none; }
+#stageZoom { position: absolute; right: 12px; top: 12px; z-index: 5; display: inline-flex; gap: 2px;
+  background: var(--glass); backdrop-filter: blur(10px); border: 1px solid var(--line); border-radius: 99px; padding: 2px; }
+#stageZoom button { width: 28px; height: 28px; border-radius: 50%; font-size: 1rem; color: var(--muted); display: grid; place-items: center; }
+#stageZoom button:hover { background: var(--panel); color: var(--ink); }
+#chat.call-full #stageState { display: none; }
+@media (max-width: 900px) {
+  #chat:not(.call-full) { flex-direction: column; }
+  #chat:not(.call-full) #stagePane { flex: none; height: 34vh; min-height: 220px; border-right: 0; border-bottom: 1px solid var(--line); }
+}
+.mode-seg button { padding: 4px 12px; font-size: .84rem; }
+.mode-seg button:disabled { opacity: .4; cursor: default; }
 #log { flex: 1; overflow-y: auto; padding: 4px 0 18px; scroll-behavior: smooth; }
 .inner { max-width: 780px; margin: 0 auto; padding: 0 20px; }
 .row { display: flex; gap: 10px; margin: 12px 0; align-items: flex-end; animation: rise .22s ease-out; }
@@ -234,10 +267,11 @@ textarea.json { width: 100%; height: 280px; font: .8rem/1.5 Consolas, monospace;
 #toasts { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
 .toast { background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 12px; font-size: .86rem; box-shadow: var(--shadow-lg); animation: pop .18s ease-out; max-width: 90vw; }
 
-/* ---------- 语音通话 ---------- */
-#call { position: fixed; inset: 0; z-index: 20; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+/* ---------- 语音 / 视频通话 ---------- */
+#call { position: absolute; inset: 0; z-index: 4; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
   background: radial-gradient(900px 600px at 50% 30%, var(--accent-soft), transparent 70%), var(--bg); padding: 24px 16px; }
 #call.on { display: flex; }
+#call.video-mode { background: transparent; justify-content: flex-end; gap: 12px; padding-bottom: 20px; }
 .call-top { position: absolute; top: 16px; left: 0; right: 0; display: flex; justify-content: center; font-size: .82rem; color: var(--muted); gap: 8px; }
 .orb-wrap { width: 220px; height: 220px; display: grid; place-items: center; position: relative; }
 .orb { width: 150px; height: 150px; border-radius: 50%; background: var(--accent) url("/avatars/counselor.jpg") center / cover no-repeat;
@@ -267,6 +301,18 @@ textarea.json { width: 100%; height: 280px; font: .8rem/1.5 Consolas, monospace;
 .done-btn { padding: 11px 30px; border-radius: 99px; background: linear-gradient(140deg, var(--accent2), var(--accent)); color: #fff; font-weight: 600; box-shadow: var(--shadow); }
 .done-btn:disabled { opacity: .35; cursor: default; }
 #call[data-state="thinking"] .done-btn, #call[data-state="speaking"] .done-btn, #call[data-state="idle"] .done-btn { visibility: hidden; }
+#avatarStage { position: absolute; inset: 0; z-index: 0; pointer-events: none; display: block; }
+#avatarCanvas { width: 100%; height: 100%; display: block; }
+#call.video-mode .orb-wrap { display: none; }
+#call.video-mode .call-top, #call.video-mode #callStatus, #call.video-mode #callSub, #call.video-mode #captions,
+#call.video-mode #callHotline, #call.video-mode .call-btns, #call.video-mode .done-btn { position: relative; z-index: 2; }
+#call.video-mode #callStatus { background: var(--glass); backdrop-filter: blur(10px); padding: 4px 16px; border-radius: 99px; border: 1px solid var(--line); }
+#callPip { position: fixed; left: 18px; bottom: 18px; width: 176px; height: 132px; border-radius: 16px; overflow: hidden; z-index: 3;
+  display: none; border: 2px solid rgba(255,255,255,.85); box-shadow: var(--shadow-lg); background: #1e201e; }
+#callPip.on { display: block; }
+#selfCam { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+.pip-badge { position: absolute; left: 7px; top: 7px; font-size: .68rem; background: rgba(0,0,0,.55); color: #fff; padding: 1px 8px; border-radius: 99px; }
+@media (max-width: 640px) { #callPip { width: 112px; height: 84px; left: 12px; bottom: 12px; } }
 
 
 /* ---------- 灵动一点：流动的背景柔光、毛玻璃、微动效 ---------- */
@@ -429,6 +475,7 @@ textarea.json { width: 100%; height: 280px; font: .8rem/1.5 Consolas, monospace;
   <symbol id="close" viewBox="0 0 24 24"><path fill="currentColor" d="M18.3 5.7 16.9 4.3 12 9.2 7.1 4.3 5.7 5.7 10.6 10.6 5.7 15.5l1.4 1.4 4.9-4.9 4.9 4.9 1.4-1.4-4.9-4.9z" transform="translate(0 1.4)"/></symbol>
   <symbol id="speak" viewBox="0 0 24 24"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></symbol>
   <symbol id="stop" viewBox="0 0 24 24"><path fill="currentColor" d="M7 7h10v10H7z"/></symbol>
+  <symbol id="cam" viewBox="0 0 24 24"><path fill="currentColor" d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/></symbol>
 </svg>
 
 <header class="topbar">
@@ -441,7 +488,11 @@ textarea.json { width: 100%; height: 280px; font: .8rem/1.5 Consolas, monospace;
   </div>
   <div class="nav" id="nav" role="tablist" aria-label="切换页面"><span class="slider"></span><button data-view="chat" class="on" role="tab">对话</button><button data-view="records" role="tab">我的记录</button></div>
   <div class="grow"></div>
-  <button class="pill primary" id="btnCall" disabled title="像打电话一样和咨询师说话"><svg class="i"><use href="#phone"/></svg><span class="lbl-text">语音通话</span></button>
+  <div class="seg-ctl mode-seg" id="modeSeg" role="group" aria-label="交流模式">
+    <button data-mode="text" class="on" disabled>文字</button>
+    <button data-mode="voice" disabled>语音</button>
+    <button data-mode="video" disabled>视频</button>
+  </div>
   <button class="pill" id="btnBreath" title="一分钟呼吸练习"><svg class="i"><use href="#wind"/></svg><span class="lbl-text">缓一缓</span></button>
   <button class="pill warn" id="btnHelp" title="紧急求助热线"><svg class="i"><use href="#heart"/></svg><span class="lbl-text">求助</span></button>
   <button class="icon-btn" id="btnMenu" aria-label="更多" aria-haspopup="true"><svg class="i"><use href="#more"/></svg></button>
@@ -457,6 +508,28 @@ textarea.json { width: 100%; height: 280px; font: .8rem/1.5 Consolas, monospace;
 
 <main>
   <section id="chat">
+    <div id="stagePane" hidden>
+      <div id="avatarStage"><canvas id="avatarCanvas"></canvas></div>
+      <div id="stageZoom"><button id="btnZoomOut" title="拉远视角" aria-label="拉远视角">－</button><button id="btnZoomIn" title="拉近视角" aria-label="拉近视角">＋</button></div>
+      <div id="stageState">我在听</div>
+      <div id="callPip"><video id="selfCam" autoplay playsinline muted></video><span class="pip-badge">仅本地</span></div>
+      <div id="call" data-state="idle" role="dialog" aria-label="通话">
+        <div class="call-top"><span id="callTimer">00:00</span></div>
+        <div class="orb-wrap"><div class="ring"></div><div class="orb" id="orb"></div></div>
+        <div id="callStatus" aria-live="polite">正在接通……</div>
+        <div id="callSub">直接说话就好，说完停一下，我就会回应你</div>
+        <div id="captions"></div>
+        <div id="callHotline"></div>
+        <div class="call-btns">
+          <div><button class="cbtn" id="btnMute" aria-label="静音"><svg><use href="#mic"/></svg></button><div class="cbtn-label">静音</div></div>
+          <div><button class="cbtn" id="btnCam" aria-label="摄像头"><svg><use href="#cam"/></svg></button><div class="cbtn-label">摄像头</div></div>
+          <div><button class="cbtn hang" id="btnHang" aria-label="挂断"><svg><use href="#hang"/></svg></button><div class="cbtn-label">挂断</div></div>
+          <div><button class="cbtn" id="btnCaps" aria-label="字幕"><svg><use href="#cc"/></svg></button><div class="cbtn-label">字幕</div></div>
+        </div>
+        <button class="done-btn" id="btnDone" disabled>我说完了</button>
+      </div>
+    </div>
+    <div id="chatPane">
     <div id="log"><div class="inner" id="logInner">
       <div id="welcome">
         <div class="avatar"><img src="/avatars/counselor.jpg" alt=""></div>
@@ -492,6 +565,7 @@ textarea.json { width: 100%; height: 280px; font: .8rem/1.5 Consolas, monospace;
       </div>
       <div class="hint"><span id="hintKeys">Enter 发送 · Shift + Enter 换行</span><span id="hintPlay" hidden>正在朗读 · <button id="btnStopPlay">停止</button></span></div>
     </div></div>
+    </div>
   </section>
   <section id="records" hidden aria-label="我的记录"><div class="rec-inner"><div class="rec-grid" id="recGrid"></div></div></section>
   <aside id="inspector" aria-label="幕后面板">
@@ -504,22 +578,6 @@ textarea.json { width: 100%; height: 280px; font: .8rem/1.5 Consolas, monospace;
     <div class="pane" id="pane-agenda"><p class="small">会谈开始后显示。</p></div>
   </aside>
 </main>
-
-<!-- 语音通话 -->
-<div id="call" data-state="idle" role="dialog" aria-label="语音通话">
-  <div class="call-top"><span id="callTimer">00:00</span></div>
-  <div class="orb-wrap"><div class="ring"></div><div class="orb" id="orb"></div></div>
-  <div id="callStatus" aria-live="polite">正在接通……</div>
-  <div id="callSub">直接说话就好，说完停一下，我就会回应你</div>
-  <div id="captions"></div>
-  <div id="callHotline"></div>
-  <div class="call-btns">
-    <div><button class="cbtn" id="btnMute" aria-label="静音"><svg><use href="#mic"/></svg></button><div class="cbtn-label">静音</div></div>
-    <div><button class="cbtn hang" id="btnHang" aria-label="挂断"><svg><use href="#hang"/></svg></button><div class="cbtn-label">挂断</div></div>
-    <div><button class="cbtn" id="btnCaps" aria-label="字幕"><svg><use href="#cc"/></svg></button><div class="cbtn-label">字幕</div></div>
-  </div>
-  <button class="done-btn" id="btnDone" disabled>我说完了</button>
-</div>
 
 <!-- 设置 -->
 <div class="sheet" id="sheetSettings" role="dialog" aria-label="设置"><div class="panel">
@@ -557,8 +615,22 @@ textarea.json { width: 100%; height: 280px; font: .8rem/1.5 Consolas, monospace;
     <label class="switch"><input type="checkbox" data-set="barge"><span></span></label></div>
   <div class="opt"><div><div class="lbl">等待时的提示音</div></div>
     <label class="switch"><input type="checkbox" data-set="chime"><span></span></label></div>
+  <div class="opt"><div><div class="lbl">长段发言时先轻声回应「我在听」</div><div class="desc">你一次说了较长一段话时，咨询师会先轻声回应再认真思考，减少等待的安静感</div></div>
+    <label class="switch"><input type="checkbox" data-set="backchannel"><span></span></label></div>
+
+  <div class="sec">视频通话与 3D 形象</div>
+  <div class="opt"><div><div class="lbl">启用 3D 咨询师形象</div><div class="desc">通话时展示 3D 咨询师并与语音同步口型、动作</div></div>
+    <label class="switch"><input type="checkbox" data-set="videoAvatar"><span></span></label></div>
+  <div class="opt"><div><div class="lbl">通话时开启左下角我的画面</div><div class="desc">双向视频感；仅在本机浏览器显示，绝不上传</div></div>
+    <label class="switch"><input type="checkbox" data-set="selfCam"><span></span></label></div>
+  <div class="opt"><div><div class="lbl">本地视觉线索（画面不上传）</div><div class="desc">本机端侧识别皱眉/低头/微笑等客观变化，辅助咨询师理解</div></div>
+    <label class="switch"><input type="checkbox" data-set="visualCues"><span></span></label></div>
+  <div class="opt"><div><div class="lbl">3D 咨询师模型（.vrm）</div><div class="desc" id="vrmStatus">检查中…</div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn-line" style="text-decoration:none;color:inherit" href="/avatar-lab" target="_blank">打开 3D 调试台</a><button class="btn-line" id="btnUploadVrm">上传 / 更换 .vrm</button><input id="vrmUpload" type="file" accept=".vrm" hidden></div></div>
 
   <div class="sec">其他</div>
+  <div class="opt"><div><div class="lbl">允许咨询师参考心情签到与作业打卡</div><div class="desc">开启后咨询师可结合你的心情曲线和练习完成度调整节奏（随手记永远完全保密，不会发给模型）</div></div>
+    <label class="switch"><input type="checkbox" id="swShareMbc"><span></span></label></div>
   <div class="opt"><div><div class="lbl">显示"幕后"入口</div><div class="desc">查看每一轮的思考、督导审查和检索结果（做实验时有用）</div></div>
     <label class="switch"><input type="checkbox" data-set="inspectMenu"><span></span></label></div>
   <div class="opt"><div><div class="lbl">恢复默认设置</div></div><button class="btn-line" id="btnResetSettings">恢复</button></div>
@@ -609,11 +681,12 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;
 const store = { get(k, d) { let v = null; try { v = localStorage.getItem(k); } catch (e) { return d; } if (v == null) return d; try { return JSON.parse(v); } catch (e) { return v; } },
                 set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 let busy = false, active = false, typingEl = null, STAGES = [], stageIndex = 0, currentUser = "";
-let lastCounselorText = "", clientCount = 0;
+let lastCounselorText = "", clientCount = 0, chatMode = "text";
 
 // ================= 设置 =================
 const DEFAULTS = { theme: "auto", font: "15.5px", calm: false, showTime: true, enterSend: true, chips: true, autoRead: false,
-                   voice: "longanlingxin", style: "mature", speed: "slow", pause: "1200", manualEnd: false, barge: true, chime: true, inspectMenu: true };
+                   voice: "longanlingxin", style: "mature", speed: "slow", pause: "1200", manualEnd: false, barge: true, chime: true, backchannel: true, inspectMenu: true,
+                   videoAvatar: true, selfCam: true, visualCues: true };
 let S = { ...DEFAULTS, ...store.get("counselor_settings", {}) };
 function applySettings() {
   const root = document.documentElement;
@@ -639,7 +712,50 @@ function bindSettings() {
   }));
   $$("input[data-set]").forEach(cb => cb.addEventListener("change", () => { S[cb.dataset.set] = cb.checked; applySettings(); }));
   $("#btnResetSettings").onclick = () => { S = { ...DEFAULTS }; applySettings(); toast("已恢复默认设置"); };
+const _swMbc = $("#swShareMbc");
+if (_swMbc) {
+  _swMbc.onchange = async () => {
+    const u = user();
+    if (!u) { _swMbc.checked = false; toast("请先输入代号再设置"); return; }
+    try {
+      await api("/api/records/mbc-consent", { user: u, enabled: _swMbc.checked });
+      toast(_swMbc.checked ? "已开启：咨询师将参考你的心情签到与作业打卡（随手记仍完全保密）" : "已关闭共享心情与作业打卡");
+    } catch (e) {
+      _swMbc.checked = !_swMbc.checked;
+      toast("设置失败：" + e.message);
+    }
+  };
+}
+async function syncMbcSwitch() {
+  if (!_swMbc) return;
+  const u = user();
+  if (!u) { _swMbc.checked = false; return; }
+  try {
+    const r = await api("/api/records/" + encodeURIComponent(u), null, "GET");
+    _swMbc.checked = !!r.share_mbc;
+  } catch (e) {}
+}
   $("#btnTryVoice").onclick = () => speakText("你好，我在这里。我们可以按你的节奏，慢慢聊。", $("#btnTryVoice"));
+  $("#btnUploadVrm").onclick = () => $("#vrmUpload").click();
+  $("#vrmUpload").onchange = async e => {
+    const f = e.target.files?.[0]; e.target.value = ""; if (!f) return;
+    $("#vrmStatus").textContent = "正在上传……";
+    try {
+      const r = await fetch("/api/avatar/vrm", { method: "POST", body: await f.arrayBuffer() });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.detail || r.statusText);
+      await refreshAvatarStatus();
+      if (window.Avatar3D?.isReady()) await window.Avatar3D.reload("/avatars/counselor.vrm");
+      toast("已更换 3D 咨询师模型");
+    } catch (err) { $("#vrmStatus").textContent = "上传失败：" + err.message; toast("上传失败：" + err.message); }
+  };
+}
+let avatarStatus = { has_vrm: false, has_three: false, has_mediapipe: false };
+async function refreshAvatarStatus() {
+  try {
+    avatarStatus = await api("/api/avatar/status", null, "GET");
+    $("#vrmStatus").textContent = avatarStatus.has_vrm ? "已就绪（/avatars/counselor.vrm）" : "未上传（通话将显示圆形头像）";
+  } catch (e) { $("#vrmStatus").textContent = "无法获取状态"; }
 }
 
 // ================= 通用 =================
@@ -648,6 +764,31 @@ async function api(path, body, method = "POST") {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.detail || r.statusText);
   return j;
+}
+// SSE 流式请求：事件逐个到达（delta/status/revised/audio/done）。error 事件抛给外层 catch。
+async function streamAPI(path, body, onEvent) {
+  const r = await fetch(path, { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.detail || r.statusText); }
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 2);
+      if (!line.startsWith("data:")) continue;
+      const ev = JSON.parse(line.slice(5));
+      if (ev.type === "error") throw new Error(ev.message);
+      onEvent(ev);
+    }
+  }
+}
+function b64Bytes(b64) {
+  const bin = atob(b64), arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return arr;
 }
 const user = () => currentUser || ($("#user") ? $("#user").value.trim() : "");
 const hhmm = t => { const d = t ? new Date(t) : new Date(); return d.toTimeString().slice(0, 5); };
@@ -681,7 +822,7 @@ document.addEventListener("keydown", e => {
 $("#btnMenu").onclick = e => { e.stopPropagation(); $("#menu").classList.toggle("on"); };
 document.addEventListener("click", e => { if (!e.target.closest("#menu")) $("#menu").classList.remove("on"); });
 $("#menu").addEventListener("click", () => $("#menu").classList.remove("on"));
-$("#mSettings").onclick = () => openSheet("sheetSettings");
+$("#mSettings").onclick = () => { openSheet("sheetSettings"); syncMbcSwitch(); };
 $("#mMemory").onclick = () => { if (!user()) { toast("先在欢迎页输入你的代号"); return; } openSheet("sheetMemory"); loadMemory(); };
 $("#mInspect").onclick = () => toggleInspect();
 $("#btnCloseInspect").onclick = () => toggleInspect(false);
@@ -759,7 +900,7 @@ function bubble(role, text, opts = {}) {
   row.innerHTML = `${av}<div class="col"><div class="bubble"></div><div class="meta"><span class="t">${hhmm(opts.time)}</span>${act}</div></div>`;
   row.querySelector(".bubble").textContent = text;
   const a = row.querySelector(".act");
-  if (a) a.onclick = () => speakText(text, a);
+  if (a) a.onclick = () => speakText(row.querySelector(".bubble").textContent, a);   // 读当前内容（流式气泡会更新）
   $("#logInner").appendChild(row);
   scrollDown();
   return row;
@@ -780,14 +921,15 @@ function typing(on, label) {
   if (on && !typingEl) {
     typingEl = document.createElement("div");
     typingEl.className = "row counselor typing";
-    typingEl.innerHTML = `<div class="avatar" aria-hidden="true"><img src="/avatars/counselor.jpg" alt=""></div><div class="col"><div class="bubble" aria-label="正在输入"><i></i><i></i><i></i></div><div class="wait"></div></div>`;
+    typingEl.innerHTML = `<div class="avatar" aria-hidden="true"><img src="/avatars/counselor.jpg" alt=""></div><div class="col"><div class="bubble" aria-label="正在输入"><i></i><i></i><i></i></div><div class="wait">${esc(label || "")}</div></div>`;
     $("#logInner").appendChild(typingEl); scrollDown();
-    // 等得久时说明一下原因，不让人干等
-    const t0 = Date.now();
+    // 等得久时说明一下原因并实时读秒，不让人以为卡死
+    const t0 = Date.now(), base = label ? label.replace(/…+$/, "") : "";
     waitTimer = setInterval(() => {
-      const s = (Date.now() - t0) / 1000, w = typingEl && typingEl.querySelector(".wait");
+      const s = Math.floor((Date.now() - t0) / 1000), w = typingEl && typingEl.querySelector(".wait");
       if (!w) return;
-      w.textContent = label || (s > 12 ? "回复前会经过督导审查，再稍等一下……" : s > 5 ? "正在认真想怎么回应你……" : "");
+      if (base) w.textContent = `${base}（已等待 ${s} 秒，长会谈通常需要 1–3 分钟，请勿关闭）……`;
+      else w.textContent = s > 12 ? `回复前会经过督导审查（已等待 ${s} 秒）……` : s > 5 ? `正在认真想怎么回应你（已等待 ${s} 秒）……` : "";
     }, 1000);
   } else if (!on && typingEl) { clearInterval(waitTimer); typingEl.remove(); typingEl = null; }
 }
@@ -796,9 +938,53 @@ function setBusy(b) {
   $("#btnSend").disabled = b || !active;
   $("#btnMic").disabled = b || !active;
   $("#mEnd").disabled = b || !active;
-  $("#btnCall").disabled = b || !active;
+  $$("#modeSeg button").forEach(x => { x.disabled = !active; });
   if ($("#btnStart")) $("#btnStart").disabled = b;
 }
+function setStageStatus(s, label) {
+  window.Avatar3D?.setState(s);
+  if (label) $("#stageState").textContent = label;
+}
+async function ensureStageRoom() {
+  if (!active || !S.videoAvatar || !avatarStatus.has_vrm || !avatarStatus.has_three || !window.Avatar3D) {
+    $("#stagePane").hidden = chatMode === "text";
+    return false;
+  }
+  $("#stagePane").hidden = false;
+  try {
+    await window.Avatar3D.init($("#avatarCanvas"), avatarStatus.vrm_url);
+    window.Avatar3D.resize?.();
+    return true;
+  } catch (e) { console.warn("3D 咨询室加载失败", e); return false; }
+}
+async function switchChatMode(target) {
+  if (!active || (target !== "text" && target !== "voice" && target !== "video")) return;
+  if (target === "text") {
+    chatMode = "text";
+    $$("#modeSeg button").forEach(x => x.classList.toggle("on", x.dataset.mode === "text"));
+    if (Call.on || $("#call").classList.contains("on")) hangUp(true);
+    $("#chat").classList.remove("call-full");
+    await ensureStageRoom();
+    if (active) $("#input").focus();
+    return;
+  }
+  chatMode = target;
+  $$("#modeSeg button").forEach(x => x.classList.toggle("on", x.dataset.mode === target));
+  $("#chat").classList.add("call-full");
+  $("#stagePane").hidden = false;
+  if (Call.on) {
+    await toggleCallCam(target === "video");
+    window.Avatar3D?.resize?.();
+  } else {
+    await startCall(target === "video");
+  }
+}
+$("#modeSeg").addEventListener("click", e => {
+  const b = e.target.closest("button[data-mode]");
+  if (b && !b.disabled) switchChatMode(b.dataset.mode);
+});
+$("#btnZoomOut").onclick = () => window.Avatar3D?.adjustZoom(0.28);
+$("#btnZoomIn").onclick = () => window.Avatar3D?.adjustZoom(-0.28);
 
 $("#btnStart").onclick = async () => {
   if (!user()) {
@@ -815,26 +1001,34 @@ $("#btnStart").onclick = async () => {
   const label = $("#btnStart").textContent;
   $("#btnStart").textContent = "正在准备这次会谈……";
   try {
-    const r = await api("/api/start", {user: currentUser});
-    const s = r.session;
-    active = true;
-    stageIndex = Math.max(0, STAGES.indexOf(s.stage)); renderProgress();
-    $("#welcome").remove();
-    $("#composer").hidden = false;
-    divider(`第 ${s.session_number} 次会谈 · ${s.agenda.theory_select}` + (r.resumed ? " · 接着上次继续" : ""));
-    for (const t of s.transcript) {
-      bubble(t.role, t.text, {time: t.time, flag: t.hotline});
-      if (t.hotline) hotline(HOTLINE);
-    }
-    renderAgenda(s.agenda, s.stage, s.session_number);
-    currentSession = s.session_number;
-    if (!r.resumed) moodCheck("before", s.session_number);
-    if (r.first) { renderTurn(r.first.inspector); if (S.autoRead) speakText(r.first.reply); }
-    setBusy(false);
-    $("#input").focus();
+    const handle = turnStreamUI(S.autoRead, () => { setBusy(false); $("#input").focus(); });
+    await streamAPI("/api/start/stream", {user: currentUser, want_audio: S.autoRead,
+      voice: S.voice, speed: S.speed, style: S.style}, ev => {
+      if (ev.type === "session") {
+        const s = ev.session;
+        active = true;
+        stageIndex = Math.max(0, STAGES.indexOf(s.stage)); renderProgress();
+        $("#welcome").remove();
+        $("#composer").hidden = false;
+        ensureStageRoom().then(ok => {
+          if (ok && !ev.resumed) window.Avatar3D?.playAction("sit_greet", { loop: false, returnTo: "sit_idle" });
+        });
+        divider(`第 ${s.session_number} 次会谈 · ${s.agenda.theory_select}` + (ev.resumed ? " · 接着上次继续" : ""));
+        for (const t of s.transcript) {
+          bubble(t.role, t.text, {time: t.time, flag: t.hotline});
+          if (t.hotline) hotline(HOTLINE);
+        }
+        renderAgenda(s.agenda, s.stage, s.session_number);
+        currentSession = s.session_number;
+        if (!ev.resumed) { moodCheck("before", s.session_number); typing(true); }
+        else { setBusy(false); $("#input").focus(); }
+      } else handle(ev);
+    });
   } catch (e) {
-    currentUser = "";
-    setBusy(false); $("#btnStart").textContent = label;
+    if (!active) currentUser = "";      // 会谈还没建立才清代号；已建立的话下次还能接着聊
+    typing(false);
+    setBusy(false);
+    const bs = $("#btnStart"); if (bs) bs.textContent = label;
     toast("出错了：" + e.message, 6000);
   }
 };
@@ -848,12 +1042,14 @@ $("#btnConfirmEnd").onclick = async () => {
     const r = await api("/api/end", {user: user()});
     typing(false); active = false;
     renderSummary(r);
+    api("/api/pregen", {user: user()}).catch(() => {});   // 后台预生成下次议程，失败下次 start 会现场生成
     $("#composer").hidden = true;
     if (r.stage_advanced) { stageIndex = Math.min(stageIndex + 1, STAGES.length - 1); renderProgress(); }
     setBusy(false);
   } catch (e) { typing(false); setBusy(false); toast("出错了：" + e.message, 6000); }
 };
 function renderSummary(r) {
+  window.Avatar3D?.playAction("sit_bye", { loop: false, returnTo: "sit_idle" });
   const s = r.summary || {};
   const hw = (s.homework || []).map((h, i) => `<label class="hw"><input type="checkbox">${esc(h)}</label>`).join("");
   const d = document.createElement("div");
@@ -867,21 +1063,64 @@ function renderSummary(r) {
   $("#pane-turn").innerHTML = `<div class="card"><h3>阶段判断</h3>${esc(s.progress?.reason)}</div>${usage(r.usage)}`;
 }
 
+// 流式回合的聊天界面（发送消息和开场白共用）。
+// 默认 stream_unvetted_draft=false 时，delta 与 audio 都在督导过审后才到达；若开启未审流式，督导退回（revised）时清空草稿。
+function turnStreamUI(autoRead, onDone) {
+  let row = null, prov = "", gotAudio = false;
+  return ev => {
+    if (ev.type === "delta") {
+      if (!row) { typing(false); row = bubble("counselor", ""); }
+      prov += ev.text;
+      row.querySelector(".bubble").textContent = prov;
+      scrollDown();
+    } else if (ev.type === "status") {
+      const w = typingEl && typingEl.querySelector(".wait");
+      if (ev.stage === "drafting") {
+        if (w) w.textContent = "正在组织回应……";
+        setStageStatus("thinking", "正在组织回应……");
+      } else if (ev.stage === "critique") {
+        if (w) w.textContent = "草稿写好了，督导正在审查……";
+        setStageStatus("critique", "督导正在审查……");
+      } else if (ev.stage === "revising") {
+        if (w) w.textContent = "督导建议微调，正在重新组织……";
+        setStageStatus("thinking", "正在重新组织回应……");
+      }
+    } else if (ev.type === "revised") {
+      prov = ""; if (row) row.querySelector(".bubble").textContent = "";
+      stopText();
+      typing(true);
+      setStageStatus("thinking", "正在重新组织回应……");
+    } else if (ev.type === "audio") {
+      gotAudio = true; enqueueChatAudio(ev.b64);
+    } else if (ev.type === "done") {
+      typing(false);
+      window.Avatar3D?.setMoodFromThink(ev.inspector.think);
+      if (audioEl.paused && !chatPlaying) setStageStatus("listening", "我在听");
+      if (!row) row = bubble("counselor", ev.reply, {flag: ev.inspector.hotline_shown});
+      else { row.querySelector(".bubble").textContent = ev.reply; row.classList.toggle("flag", !!ev.inspector.hotline_shown); }
+      lastCounselorText = ev.reply;
+      if (ev.hotline) hotline(ev.hotline);
+      renderTurn(ev.inspector);
+      if (autoRead && !gotAudio) speakText(ev.reply, null, !!ev.hotline);   // 句级 TTS 失败：回退整段朗读
+      if (onDone) onDone(ev);
+    }
+  };
+}
+
 async function send(textArg) {
   const text = (textArg ?? $("#input").value).trim();
   if (!text || busy || !active) return;
   if (textArg === undefined) { $("#input").value = ""; autosize(); }
   stopText();
+  if (typeof _typingNodTimer !== "undefined" && _typingNodTimer) { clearTimeout(_typingNodTimer); _typingNodTimer = null; }
+  window.Avatar3D?.setTalking(false);
   bubble("client", text);
-  setBusy(true); typing(true);
+  window.Avatar3D?.setMoodFromThink(text);
+  setBusy(true); typing(true); setStageStatus("thinking", "正在认真思考……");
   try {
-    const r = await api("/api/turn", {user: user(), text});
-    typing(false);
-    bubble("counselor", r.reply, {flag: r.inspector.hotline_shown});
-    if (r.hotline) hotline(r.hotline);
-    renderTurn(r.inspector);
-    if (S.autoRead) speakText(r.reply, null, !!r.hotline);
-  } catch (e) { typing(false); toast("出错了：" + e.message, 6000); }
+    await streamAPI("/api/turn/stream", {user: user(), text, want_audio: S.autoRead,
+      voice: S.voice, speed: S.speed, style: S.style}, turnStreamUI(S.autoRead));
+  } catch (e) { typing(false); setStageStatus("listening", "我在听"); toast("出错了：" + e.message, 6000); }
   setBusy(false);
   $("#input").focus();
 }
@@ -892,8 +1131,23 @@ function autosize() {
   t.style.overflowY = t.scrollHeight > 160 ? "auto" : "hidden";
 }
 $("#btnSend").onclick = () => send();
-$("#btnMic").onclick = () => startCall();
-$("#input").addEventListener("input", autosize);
+$("#btnMic").onclick = () => switchChatMode("voice");
+let _typingNodTimer = null;
+$("#input").addEventListener("input", () => {
+  autosize();
+  const val = $("#input").value.trim();
+  if (active && !busy && val) {
+    window.Avatar3D?.setTalking(true);
+    if (_typingNodTimer) clearTimeout(_typingNodTimer);
+    _typingNodTimer = setTimeout(() => {
+      _typingNodTimer = null;
+      window.Avatar3D?.setTalking(false);
+    }, 2200);
+  } else {
+    if (_typingNodTimer) { clearTimeout(_typingNodTimer); _typingNodTimer = null; }
+    window.Avatar3D?.setTalking(false);
+  }
+});
 $("#input").addEventListener("keydown", e => {
   if (e.key !== "Enter" || e.isComposing) return;
   const sendNow = S.enterSend ? !e.shiftKey && !e.ctrlKey : (e.ctrlKey || e.metaKey);
@@ -907,7 +1161,48 @@ $("#chips").addEventListener("click", e => {
 
 // ================= 朗读（打字聊天时） =================
 const audioEl = new Audio();
+audioEl.crossOrigin = "anonymous";
 let playingBtn = null;
+let chatQ = [], chatPlaying = false;      // 流式朗读：过审后逐句到达的音频，按序播放
+let chatAC = null, chatAn = null, chatBuf = null, chatSrc = null;
+function ensureChatAudio() {
+  try {
+    if (!chatAC) {
+      chatAC = new (window.AudioContext || window.webkitAudioContext)();
+      chatAn = chatAC.createAnalyser(); chatAn.fftSize = 512;
+      chatBuf = new Uint8Array(chatAn.fftSize);
+      chatSrc = chatAC.createMediaElementSource(audioEl);
+      chatSrc.connect(chatAn); chatAn.connect(chatAC.destination);
+    }
+    if (chatAC.state === "suspended") chatAC.resume();
+  } catch (e) {}
+}
+function tickChatMouth() {
+  if (audioEl.paused || audioEl.ended) {
+    window.Avatar3D?.setMouth(0);
+    return;
+  }
+  if (chatAn && chatBuf) {
+    chatAn.getByteTimeDomainData(chatBuf);
+    let m = 0; for (const v of chatBuf) m = Math.max(m, Math.abs(v - 128));
+    window.Avatar3D?.setMouth(Math.min(1, (m / 128) * 3.5));
+  }
+  requestAnimationFrame(tickChatMouth);
+}
+function enqueueChatAudio(b64) {
+  chatQ.push(URL.createObjectURL(new Blob([b64Bytes(b64)], { type: "audio/wav" })));
+  if (!chatPlaying) playNextChat();
+}
+function playNextChat() {
+  const url = chatQ.shift();
+  if (!url) { chatPlaying = false; stopText(); return; }
+  chatPlaying = true;
+  ensureChatAudio();
+  setStageStatus("speaking", "正在回应");
+  $("#hintPlay").hidden = false;
+  audioEl.src = url;
+  audioEl.play().then(() => tickChatMouth()).catch(() => { chatQ.forEach(u => URL.revokeObjectURL(u)); chatQ = []; chatPlaying = false; stopText(); });
+}
 async function speakText(text, btn, withHotline = false) {
   stopText();
   if (btn) { btn.classList.add("on"); playingBtn = btn; }
@@ -918,15 +1213,24 @@ async function speakText(text, btn, withHotline = false) {
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
     const url = URL.createObjectURL(await r.blob());
     if ($("#hintPlay").hidden) return;      // 等待期间被停止了
+    ensureChatAudio();
+    setStageStatus("speaking", "正在回应");
     audioEl.src = url; await audioEl.play();
+    tickChatMouth();
   } catch (e) { stopText(); toast("朗读出错：" + e.message, 5000); }
 }
 function stopText() {
+  chatQ.forEach(u => URL.revokeObjectURL(u)); chatQ = []; chatPlaying = false;
   audioEl.pause(); audioEl.removeAttribute("src");
+  window.Avatar3D?.setMouth(0);
+  if (active && !busy && !Call.on) setStageStatus("listening", "我在听");
   if (playingBtn) playingBtn.classList.remove("on"); playingBtn = null;
   $("#hintPlay").hidden = true;
 }
-audioEl.onended = stopText;
+audioEl.onended = () => {
+  if (chatPlaying) { URL.revokeObjectURL(audioEl.src); playNextChat(); }
+  else stopText();
+};
 $("#btnStopPlay").onclick = stopText;
 
 // ================= 幕后 =================
@@ -939,8 +1243,10 @@ function renderTurn(ins) {
     <div class="kv"><b>评估</b>${esc(t.assessment)}</div><div class="kv"><b>来访者状态</b>${esc(t.client_state)}</div>
     <div class="kv"><b>技能</b>${esc(t.skill)}</div><div class="kv"><b>策略</b>${esc(t.strategy)}</div>
     <div class="kv"><b>风险</b><span class="tag ${risk.startsWith("高") ? "bad" : ""}">${esc(risk)}</span>
+    ${ins.crisis_level && ins.crisis_level !== "none" ? `<span class="tag ${ins.crisis_level === "high" || ins.crisis_level === "medium" ? "bad" : ""}">预警：${esc(ins.crisis_level)}</span>` : ""}
     ${ins.crisis_words.length ? `<span class="tag bad">关键词：${esc(ins.crisis_words.join("、"))}</span>` : ""}
-    ${ins.hotline_shown ? `<span class="tag bad">已附热线</span>` : ""}</div></div>`;
+    ${ins.hotline_shown ? `<span class="tag bad">已附热线</span>` : ""}
+    ${ins.safety_fallback ? `<span class="tag bad">已触发安全兜底回复</span>` : ""}</div></div>`;
   h += `<div class="card"><h3>督导审查（${ins.attempts.length} 版）</h3>` + ins.attempts.map((a, i) => {
     const v = a.verdict;
     return `<div class="kv"><span class="tag ${v.pass ? "good" : "bad"}">第 ${i + 1} 版 ${v.pass ? "通过" : "不通过"}</span><span class="small">${v.by === "code" ? "代码检查" : v.by === "error" ? "督导出错" : "督导模型"}</span></div>
@@ -948,6 +1254,19 @@ function renderTurn(ins) {
       ${v.advice ? `<div class="small">建议：${esc(v.advice)}</div>` : ""}
       ${!v.pass ? `<details><summary>被退回的版本</summary>${esc(a.reply)}</details>` : ""}`;
   }).join("") + `</div>`;
+  if (ins.clinical_state || ins.router) {
+    const cs = ins.clinical_state || {}, rt = ins.router || {};
+    const ag = cs.agenda_status || [];
+    const done = ag.filter(a => a.status === "done").length;
+    h += `<div class="card"><h3>临床状态与路由（Phase 2 / PsychAgent）</h3>
+      <div class="kv"><b>模式</b><span class="tag">${esc(rt.mode || cs.mode || "explore")}</span><b>唤醒</b>${esc(rt.arousal ?? cs.arousal ?? 5)}/10<b>议程</b>${done}/${ag.length}</div>
+      ${rt.focus_topic ? `<div class="kv"><b>焦点</b>${esc(rt.focus_topic)}</div>` : ""}
+      ${(ins.dynamic_skills || []).length ? `<div class="kv"><b>动态补检</b>${esc(ins.dynamic_skills.map(s => s.name).join("、"))}</div>` : ""}
+      ${(ins.evolved_skills || []).length ? `<div class="kv"><b>进化技能</b>${esc(ins.evolved_skills.map(s => s.name).join("、"))}</div>` : ""}
+      ${(ins.pitfalls || []).length ? `<div class="kv"><b>避坑提醒</b>${esc(ins.pitfalls.map(p => `${p.rule_id}×${p.count}`).join("、"))}</div>` : ""}
+      ${rt.sycophancy_trap ? `<div class="kv"><span class="tag bad">反谄媚守卫已触发</span></div>` : ""}
+      ${rt.semantic_crisis && rt.semantic_crisis !== "none" ? `<div class="kv"><span class="tag bad">语义风险：${esc(rt.semantic_crisis)}</span></div>` : ""}</div>`;
+  }
   if (ins.exemplars.length) h += `<div class="card"><h3>检索到的示范（PsychEval CBT）</h3>` + ins.exemplars.map(e =>
     `<details><summary>案例 ${esc(e.case)} · 第 ${esc(e.session)} 次</summary><div class="small">来访者：${esc(e.client)}</div><div>咨询师：${esc(e.reply)}</div></details>`).join("") + `</div>`;
   const vc = ins.localCues;
@@ -959,6 +1278,14 @@ function renderTurn(ins) {
       <div class="kv"><b>停顿</b>${m.pauses ? `${m.pauses} 次超过 1 秒，最长 ${m.longestPause} 秒` : "没有长停顿"}</div>
       <div class="kv"><b>音量</b>${vc.volDelta != null ? `比本次平时 ${vc.volDelta > 0 ? "+" : ""}${vc.volDelta}%` : "暂无对比"}</div>
       <div class="kv"><b>给咨询师</b>${vc.summary ? `<span class="tag">${esc(vc.summary)}</span>` : `<span class="small">没有明显变化，这一轮没有提示咨询师</span>`}</div>
+      ${!b ? `<div class="small">前两句用来建立你自己的基准，之后才和"平时"比较</div>` : ""}</div>`;
+  }
+  const vsc = ins.localVisualCues || ins.visual_cues;
+  if (vsc) {
+    const m = vsc.metrics || {}, b = vsc.base;
+    h += `<div class="card"><h3>视觉线索（本地摄像头 · 画面不上传）</h3>
+      <div class="kv"><b>采样</b>${m.frames ?? 0} 帧 · 皱眉 ${(m.brow ?? 0).toFixed(2)} · 微笑 ${(m.smile ?? 0).toFixed(2)} · 低头/移开视线 ${Math.round((m.awayRatio ?? 0) * 100)}%</div>
+      <div class="kv"><b>给咨询师</b>${vsc.summary ? `<span class="tag">${esc(vsc.summary)}</span>` : `<span class="small">没有明显变化，这一轮没有提示咨询师</span>`}</div>
       ${!b ? `<div class="small">前两句用来建立你自己的基准，之后才和"平时"比较</div>` : ""}</div>`;
   }
   h += usage(ins.usage);
@@ -993,11 +1320,12 @@ async function loadMemory() {
     const main = [["主要困扰", p.main_problem], ["希望得到的帮助", p.core_demands]].filter(x => x[1])
       .map(([k, v]) => `<div class="mem-item"><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join("");
     const beliefs = (p.core_beliefs || []).map(b => `<span class="tag">${esc(b)}</span>`).join("");
+    const beliefHist = (p.belief_history || []).map(b => `<div class="kv"><span class="tag">${esc(b.strength || "中等")}</span><span>${esc(b.belief)}</span>${b.last_session ? `<span class="small">第 ${esc(b.first_session || b.last_session)}–${esc(b.last_session)} 次</span>` : ""}</div>`).join("");
     const chains = (p.special_situations || []).map(s => `<div class="chain">
         ${s.event ? `<span class="node">${esc(s.event)}</span><span class="arr">→</span>` : ""}
         ${s.automatic_thoughts ? `<span class="node">"${esc(s.automatic_thoughts)}"</span>` : ""}
         ${s.cognitive_pattern ? `<span class="tag">${esc(PATTERN_ZH[s.cognitive_pattern] || s.cognitive_pattern)}</span>` : ""}</div>`).join("");
-    const empty = !facts && !main && !beliefs && !chains;
+    const empty = !facts && !main && !beliefs && !chains && !beliefHist;
     const sessions = m.sessions.slice().reverse().map(s => `<details class="card"><summary>第 ${s.session_number} 次 · ${esc(s.theory)} · ${esc(s.title)}</summary>
         <p style="margin:8px 0 4px">${esc(s.summary?.session_summary_abstract)}</p>
         ${(s.summary?.homework || []).length ? `<div class="small">作业：${esc(s.summary.homework.join("；"))}</div>` : ""}</details>`).join("");
@@ -1010,6 +1338,9 @@ async function loadMemory() {
       ${main ? `<div class="mem-grid">${main}</div>` : ""}
       ${facts ? `<div class="mem-grid" style="margin-top:10px">${facts}</div>` : ""}
       ${beliefs ? `<div class="sec">反复出现的想法</div><div>${beliefs}</div>` : ""}
+      ${beliefHist ? `<div class="sec">信念变化轨迹（证据链）</div>${beliefHist}` : ""}
+      ${m.evolved_skills_count ? `<div class="sec">沉淀的有效干预经验（PsychAgent SEE）</div><p class="small">已从你的会谈中提炼 ${m.evolved_skills_count} 条个性化有效技能。</p>` : ""}
+      ${m.pitfalls_count ? `<div class="sec">督导避坑经验库</div><p class="small">已记录 ${m.pitfalls_count} 条高频提醒，后续回复会自动避开。</p>` : ""}
       ${chains ? `<div class="sec">让你难受的情境</div>${chains}` : ""}
       <div class="sec">以往会谈</div>${sessions || `<p class="small">暂无</p>`}
       <div class="sec">记得不对？</div>
@@ -1062,6 +1393,8 @@ const Call = {
   on: false, state: "idle", muted: false, ctx: null, stream: null, proc: null, src: null, player: null,
   frames: [], pre: [], speechMs: 0, silenceMs: 0, talking: false, noise: 0.008, bargeMs: 0, t0: 0, timer: null,
   segments: [], utterT0: 0, lastShownSec: -1,
+  // 流式播放：audio 事件过审后才到；audioGen 是代数令牌，打断/挂断后让在途的解码和音频作废
+  queue: [], playing: false, acceptAudio: false, audioGen: 0, turnGen: 0, decodeChain: Promise.resolve(),
 };
 // 没有总时长上限：说得久时按段送去识别（满 segMinMs 后遇到短停顿就切，最长 segMaxMs 强制切），你可以一直说下去
 const VAD = { minThr: 0.012, startMs: 200, bargeMs: 320, preFrames: 4, segMinMs: 40000, segMaxMs: 60000, segCutSilenceMs: 220 };
@@ -1072,6 +1405,7 @@ function callState(s, status, sub) {
   if (status !== undefined) $("#callStatus").textContent = status;
   if (sub !== undefined) $("#callSub").textContent = sub;
   if (s !== "listening" && s !== "speaking") $("#orb").style.transform = "";
+  window.Avatar3D?.setState(s);
 }
 function caption(role, text) {
   const box = $("#captions");
@@ -1095,8 +1429,7 @@ function chime() {
     });
   } catch (e) {}
 }
-$("#btnCall").onclick = startCall;
-$("#btnHang").onclick = hangUp;
+$("#btnHang").onclick = () => switchChatMode("text");
 $("#btnMute").onclick = () => {
   Call.muted = !Call.muted;
   $("#btnMute").classList.toggle("off", Call.muted);
@@ -1104,12 +1437,34 @@ $("#btnMute").onclick = () => {
   if (Call.state === "listening") callState("listening", Call.muted ? "已静音" : "我在听");
 };
 $("#btnCaps").onclick = () => $("#captions").classList.toggle("hide");
+async function toggleCallCam(on) {
+  const want = on ?? !window.VisionCues?.isOn();
+  if (want) {
+    try {
+      await window.VisionCues?.start($("#selfCam"), { enableCues: S.visualCues });
+      $("#callPip").classList.add("on");
+      $("#btnCam").classList.remove("off");
+    } catch (e) {
+      $("#callPip").classList.remove("on");
+      $("#btnCam").classList.add("off");
+      toast("摄像头未开启：" + e.message);
+    }
+  } else {
+    window.VisionCues?.stop();
+    $("#callPip").classList.remove("on");
+    $("#btnCam").classList.add("off");
+  }
+}
+$("#btnCam").onclick = () => toggleCallCam();
 
-async function startCall() {
+async function startCall(withCam = true) {
   if (!active || Call.on) return;
   stopText();
   $("#captions").innerHTML = ""; $("#callHotline").classList.remove("on");
+  $("#stagePane").hidden = false;
+  $("#chat").classList.add("call-full");
   $("#call").classList.add("on");
+  $("#call").classList.remove("video-mode");
   callState("idle", "正在接通……", "第一次使用时，浏览器会问你是否允许使用麦克风");
   try {
     Call.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
@@ -1123,24 +1478,47 @@ async function startCall() {
   Call.proc.onaudioprocess = onAudio;
   Call.src.connect(Call.proc); Call.proc.connect(Call.ctx.destination);
   Call.on = true; Call.t0 = Date.now();
+  Call.queue = []; Call.playing = false; Call.acceptAudio = false; Call.decodeChain = Promise.resolve();
   Call.timer = setInterval(() => {
     const s = Math.floor((Date.now() - Call.t0) / 1000);
     $("#callTimer").textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
   }, 1000);
+  if (S.videoAvatar && avatarStatus.has_vrm && avatarStatus.has_three && window.Avatar3D) {
+    try {
+      await window.Avatar3D.init($("#avatarCanvas"), avatarStatus.vrm_url);
+      window.Avatar3D.resize?.();
+      $("#call").classList.add("video-mode");
+    } catch (e) { console.warn("3D 形象加载失败，回退圆形头像", e); }
+  }
+  window.VisionCues?.resetSession();
+  if (withCam && S.selfCam) await toggleCallCam(true); else await toggleCallCam(false);
   resetUtterance();
   if (clientCount === 0 && lastCounselorText) speak(lastCounselorText, false);
   else callState("listening", "我在听", "直接说话就好，说完停一下，我就会回应你");
 }
-function hangUp() {
-  if (!$("#call").classList.contains("on")) return;
+function hangUp(keepRoom = false) {
+  if (!$("#call").classList.contains("on") && !Call.on) return;
   Call.on = false;
   clearInterval(Call.timer);
   stopPlayback();
+  window.VisionCues?.stop();
+  $("#callPip").classList.remove("on");
   try { Call.proc && Call.proc.disconnect(); Call.src && Call.src.disconnect(); } catch (e) {}
   if (Call.stream) Call.stream.getTracks().forEach(t => t.stop());
   if (Call.ctx) Call.ctx.close();
   Call.ctx = Call.stream = Call.proc = Call.src = null;
-  $("#call").classList.remove("on");
+  $("#call").classList.remove("on", "video-mode");
+  $("#chat").classList.remove("call-full");
+  if (!keepRoom) {
+    chatMode = "text";
+    $$("#modeSeg button").forEach(x => x.classList.toggle("on", x.dataset.mode === "text"));
+  }
+  if (!S.videoAvatar || !avatarStatus.has_vrm) {
+    window.Avatar3D?.pause();
+    $("#stagePane").hidden = true;
+  } else {
+    window.Avatar3D?.resize?.();
+  }
   callState("idle");
   if (active) $("#input").focus();
 }
@@ -1149,11 +1527,14 @@ function resetUtterance() {
   Call.segments = []; Call.utterT0 = 0; Call.utterMs = 0; Call.lastShownSec = -1;
   Call.volSum = 0; Call.volN = 0;
   $("#btnDone").disabled = true;
+  window.Avatar3D?.setTalking(false);
 }
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 function beginTalking(fromFrames) {
   Call.talking = true; Call.frames = [...fromFrames]; Call.utterT0 = Date.now();
   $("#btnDone").disabled = false;
+  window.Avatar3D?.setTalking(true);
+  window.VisionCues?.beginUtterance();
   callState("listening", "我在听……", S.manualEnd ? "你慢慢说，说完点「我说完了」" : "");
 }
 // 把已经录到的一段先送去识别（不打断你说话）
@@ -1294,23 +1675,97 @@ async function finishUtterance(rate) {
     if (text.length < 2) { callState("listening", "我在听", "刚才没听清，可以再说一遍"); return; }
     caption("client", text);
     bubble("client", text);
+    window.Avatar3D?.setMoodFromThink(text);
     const cues = computeCues(results, vol);
-    const t = await api("/api/turn", {user: user(), text,
-      voice_cues: cues && cues.summary ? { summary: cues.summary, metrics: cues.metrics } : null});
-    t.inspector.localCues = cues;
-    bubble("counselor", t.reply, {flag: t.inspector.hotline_shown});
-    if (t.hotline) {
-      hotline(t.hotline);
-      $("#callHotline").innerHTML = `<div class="hotline">${esc(t.hotline)}</div>`;
-      $("#callHotline").classList.add("on");
-    }
-    renderTurn(t.inspector);
+    const vcues = window.VisionCues?.finishUtterance() || null;
+    Call.acceptAudio = true; Call.audioGen++; Call.decodeChain = Promise.resolve();
+    const tg = ++Call.turnGen;      // 本轮令牌：被打断后，迟到的 done 只留记录，不抢当前界面
+    let gotAudio = false, fin = null;
+    await streamAPI("/api/turn/stream", {user: user(), text,
+      voice_cues: cues && cues.summary ? { summary: cues.summary, metrics: cues.metrics } : null,
+      visual_cues: vcues && vcues.summary ? { summary: vcues.summary, metrics: vcues.metrics } : null,
+      want_audio: true, voice: S.voice, speed: S.speed, style: S.style}, ev => {
+      if (ev.type === "backchannel") {
+        if (S.backchannel && Call.state === "thinking") {
+          $("#callSub").textContent = ev.text || "我在听……";
+          queueCallAudio(ev.b64);
+        }
+      }
+      else if (ev.type === "audio") { gotAudio = true; queueCallAudio(ev.b64); }
+      else if (ev.type === "status" && Call.state === "thinking") {
+        if (ev.stage === "drafting") {
+          $("#callSub").textContent = "正在组织回应……";
+        } else if (ev.stage === "critique") {
+          $("#callSub").textContent = "草稿写好了，督导正在审查……";
+          window.Avatar3D?.setState("critique");
+        } else if (ev.stage === "revising") {
+          $("#callSub").textContent = "督导建议微调，正在重新组织……";
+          window.Avatar3D?.setState("thinking");
+        }
+      }
+      else if (ev.type === "done") {
+        fin = ev;
+        ev.inspector.localCues = cues;
+        ev.inspector.localVisualCues = vcues;
+        window.Avatar3D?.setMoodFromThink(ev.inspector.think);
+        bubble("counselor", ev.reply, {flag: ev.inspector.hotline_shown});
+        if (ev.hotline) {
+          hotline(ev.hotline);
+          $("#callHotline").innerHTML = `<div class="hotline">${esc(ev.hotline)}</div>`;
+          $("#callHotline").classList.add("on");
+        }
+        if (tg === Call.turnGen) { renderTurn(ev.inspector); if (Call.on) caption("counselor", ev.reply); }
+      }
+    });
     if (!Call.on) return;
-    caption("counselor", t.reply);
-    await speak(t.reply, !!t.hotline);
+    // 句级 TTS 失败才回退整段朗读；被打断过（令牌变了）就不播了
+    if (!gotAudio && fin && tg === Call.turnGen && Call.state === "thinking") await speak(fin.reply, !!fin.hotline);
   } catch (e) {
     if (Call.on) callState("listening", "出了点问题，请再说一次", e.message);
   } finally { clearTimeout(slow); }
+}
+
+// 流式通话音频：服务器在督导通过后才发 audio 事件。这里按到达顺序解码、排队播放；
+// 解码是异步的，用链式 Promise 保证顺序，用代数令牌丢弃打断后在途的块。
+function queueCallAudio(b64) {
+  if (!Call.on || !Call.acceptAudio || !Call.ctx) return;
+  const g = Call.audioGen, arr = b64Bytes(b64);
+  Call.decodeChain = Call.decodeChain.then(() => {
+    if (g !== Call.audioGen || !Call.on || !Call.acceptAudio) return;
+    return Call.ctx.decodeAudioData(arr.buffer).then(buf => {
+      if (g !== Call.audioGen || !Call.on || !Call.acceptAudio) return;
+      Call.queue.push(buf);
+      if (!Call.playing) playNextCall();
+    });
+  }).catch(() => {});
+}
+function playNextCall() {
+  const buf = Call.queue.shift();
+  if (!buf) {
+    Call.playing = false;
+    if (Call.on && Call.state === "speaking") {
+      resetUtterance(); Call.pre = [];
+      callState("listening", "我在听", "直接说话就好，说完停一下，我就会回应你");
+    }
+    return;
+  }
+  Call.playing = true;
+  const s = Call.ctx.createBufferSource();
+  const an = Call.ctx.createAnalyser(); an.fftSize = 512;
+  s.buffer = buf; s.connect(an); an.connect(Call.ctx.destination);
+  Call.player = s;
+  callState("speaking", "", S.barge ? "想说话的时候直接开口，我会停下来听" : "我说完你再说");
+  const data = new Uint8Array(an.fftSize);
+  const pulse = () => {
+    if (Call.player !== s) return;
+    an.getByteTimeDomainData(data);
+    let m = 0; for (const v of data) m = Math.max(m, Math.abs(v - 128));
+    if (!S.calm) $("#orb").style.transform = `scale(${1 + m / 128 * 0.22})`;
+    window.Avatar3D?.setMouth(Math.min(1, (m / 128) * 3.5));
+    requestAnimationFrame(pulse);
+  };
+  s.onended = () => { if (Call.player !== s) return; Call.player = null; window.Avatar3D?.setMouth(0); playNextCall(); };
+  s.start(); pulse();
 }
 
 async function speak(text, withHotline) {
@@ -1328,15 +1783,16 @@ async function speak(text, withHotline) {
     callState("speaking", "", S.barge ? "想说话的时候直接开口，我会停下来听" : "我说完你再说");
     const data = new Uint8Array(an.fftSize);
     const pulse = () => {
-      if (Call.player !== s || S.calm) return;
+      if (Call.player !== s) return;
       an.getByteTimeDomainData(data);
       let m = 0; for (const v of data) m = Math.max(m, Math.abs(v - 128));
-      $("#orb").style.transform = `scale(${1 + m / 128 * 0.22})`;
+      if (!S.calm) $("#orb").style.transform = `scale(${1 + m / 128 * 0.22})`;
+      window.Avatar3D?.setMouth(Math.min(1, (m / 128) * 3.5));
       requestAnimationFrame(pulse);
     };
     s.onended = () => {
       if (Call.player !== s) return;
-      Call.player = null; resetUtterance(); Call.pre = [];
+      Call.player = null; window.Avatar3D?.setMouth(0); resetUtterance(); Call.pre = [];
       if (Call.on) callState("listening", "我在听", "直接说话就好，说完停一下，我就会回应你");
     };
     s.start(); pulse();
@@ -1345,6 +1801,9 @@ async function speak(text, withHotline) {
   }
 }
 function stopPlayback() {
+  Call.acceptAudio = false; Call.audioGen++;      // 在途的解码和后续 audio 事件全部作废
+  Call.queue = []; Call.playing = false;
+  window.Avatar3D?.setMouth(0);
   if (Call.player) { const p = Call.player; Call.player = null; try { p.stop(); } catch (e) {} }
 }
 
@@ -1411,8 +1870,11 @@ function showView(v) {
   chat.hidden = v !== "chat"; rec.hidden = v !== "records";
   const shown = v === "chat" ? chat : rec;
   shown.classList.remove("view-enter"); void shown.offsetWidth; shown.classList.add("view-enter");
-  if (v === "records") loadRecords();
-  else if (active) $("#input").focus();
+  if (v === "records") { window.Avatar3D?.pause(); loadRecords(); }
+  else {
+    if (active && S.videoAvatar && avatarStatus.has_vrm) { window.Avatar3D?.resume(); }
+    if (active && chatMode === "text") $("#input").focus();
+  }
 }
 $("#nav").addEventListener("click", e => { const b = e.target.closest("button[data-view]"); if (b) showView(b.dataset.view); });
 window.addEventListener("resize", placeSlider);
@@ -1437,7 +1899,8 @@ async function loadRecords() {
       <div style="flex:1;min-width:220px"><h2>${esc(user())}，这是你的记录</h2>
         <div class="small">这里只给你自己看。慢慢来，每一次来聊，都是在照顾自己。</div>
         <div class="track">${R.stages.map((s, i) => `<div class="${i < si ? "done" : i === si ? "now" : ""}"></div>`).join("")}</div>
-        <div class="track-labels">${R.stages.map((s, i) => `<span class="${i === si ? "now" : ""}">${esc(s)}</span>`).join("")}</div></div>
+        <div class="track-labels">${R.stages.map((s, i) => `<span class="${i === si ? "now" : ""}">${esc(s)}</span>`).join("")}</div>
+        <div class="small" style="margin-top:6px">按每次对话内容灵活融合推进，三类技术随时可用，不按次数锁定。</div></div>
       <div class="stats">
         <div class="stat"><b>${done.length}</b><span>次会谈</span></div>
         <div class="stat"><b>${turns}</b><span>次说出自己的想法</span></div>
@@ -1491,7 +1954,7 @@ function timelineItem(s) {
     ? `心情 ${m.before ?? "–"} → ${m.after ?? "–"}${hasBoth && delta ? ` <span class="${delta > 0 ? "up" : "down"}">${delta > 0 ? "↑" : "↓"}${Math.abs(delta)}</span>` : ""}` : "";
   return `<div class="tl-item ${s.status !== "done" ? "active" : ""}">
     <div class="tl-head"><b>第 ${s.session_number} 次 · ${esc(s.title || "")}</b><span class="tag">${esc(s.theory || "")}</span>
-      <span class="tl-meta">${fmtDate(s.started_at)} · ${esc(s.stage || "")}${s.status !== "done" ? " · 进行中" : ""}</span></div>
+      <span class="tl-meta">${fmtDate(s.started_at)}${s.duration_minutes ? ` · ${s.duration_minutes} 分钟` : ""} · ${esc(s.stage || "")}${s.status !== "done" ? " · 进行中" : ""}</span></div>
     ${moodTxt ? `<div class="tl-mood">${moodTxt}</div>` : ""}
     ${s.abstract ? `<div class="tl-body">${esc(s.abstract)}</div>` : ""}
     ${s.homework.length ? `<div class="tl-meta" style="margin-top:4px">练习：${s.homework.map(h => (h.done ? "✓ " : "· ") + esc(h.text)).join("　")}</div>` : ""}
@@ -1581,6 +2044,7 @@ function drawMoodChart(box, sess) {
     if (!o.voices[S.voice]) S.voice = o.default_voice;
   } catch (e) {}
   try { STAGES = (await api("/api/stages", null, "GET")).stages; } catch (e) {}
+  refreshAvatarStatus();
   applySettings();
   requestAnimationFrame(placeSlider);
   if (store.get("counselor_inspect", false) && S.inspectMenu) toggleInspect(true);
